@@ -26,7 +26,10 @@ class GuidaTest(TestCase):
         titoli = [a['titolo'] for a in self._client('area').get('/api/guida/').json()]
         self.assertEqual(titoli[0], 'Primo accesso e password')
         self.assertEqual(len(titoli), 9)
-        self.assertEqual(self._client('store').get('/api/guida/').json(), [])
+        store = self._client('store').get('/api/guida/').json()
+        self.assertEqual((len(store), store[2]['titolo']), (10, 'Iscrivere le persone a una formazione'))
+        self.assertTrue(all(x['immagine_percorso'] for x in store[:9]))
+        self.assertEqual(self._client('fornitore').get('/api/guida/').json(), [])
         ho = self._client('ho').get('/api/guida/').json()
         self.assertEqual((len(ho), ho[2]['titolo']), (10, 'Creare una formazione'))
         self.assertTrue(all(x['immagine_percorso'] for x in ho[:9]))  # l'ultimo argomento è senza screenshot
