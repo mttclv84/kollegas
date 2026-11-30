@@ -11,9 +11,15 @@ from users.permissions import IsAdmin, IsAdminOrHO, IsAdminOrHOEHS, IsAdminOrHOO
 def _sync_store_user(store, password=None):
     """Crea o aggiorna il profilo User collegato allo store per l'accesso al portale."""
     from users.models import User
-    try:
-        user = User.objects.get(livello_accesso='store', store=store)
-    except User.DoesNotExist:
+    # Sullo stesso negozio possono esserci altri profili Store personali (es. il P&C Business
+    # Partner), che qui non vanno mai toccati. Il profilo del negozio è quello con l'email del
+    # negozio, oppure quello con il nome del negozio e senza nome di persona; se c'è un solo
+    # profilo Store, è quello.
+    profili = User.objects.filter(livello_accesso='store', store=store).order_by('id')
+    user = ((profili.filter(email__iexact=store.email_store).first() if store.email_store else None)
+            or profili.filter(cognome=store.nome, nome='').first()
+            or (profili.first() if profili.count() == 1 else None))
+    if user is None:
         user = User(livello_accesso='store', store=store)
 
     user.email = store.email_store
@@ -104,9 +110,10 @@ class MappingView(APIView):
 
         cluster, _ = StoreCluster.objects.get_or_create(store=store)
 
+        # Solo le persone del negozio: i profili di accesso (Store, fornitori) non fanno parte del Mapping.
         users = User.objects.filter(
             store=store, is_active=True
-        ).select_related('ruolo').order_by('ruolo__nome', 'cognome')
+        ).exclude(livello_accesso__in=('store', 'fornitore')).select_related('ruolo').order_by('ruolo__nome', 'cognome')
 
         from users.serializers import UserListSerializer
         users_data = UserListSerializer(users, many=True).data

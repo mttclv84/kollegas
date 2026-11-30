@@ -43,6 +43,50 @@ class PasswordPortaleTest(TestCase):
         self.assertEqual(account.livello_accesso, 'store')
 
 
+class ProfiloStorePersonaleTest(TestCase):
+    """Un P&C Business Partner con un proprio profilo Store sullo stesso negozio del profilo del negozio."""
+
+    def setUp(self):
+        from users.models import Role
+        self.store = Store.objects.create(nome='Milano Via Torino 275', comune='Milano', provincia='MI',
+                                          codice_store='275', email_store='manager275@x.it')
+        self.negozio = User.objects.create_user(email='manager275@x.it', password='x', cognome='Milano Via Torino 275',
+                                                nome='', livello_accesso='store', store=self.store)
+        self.pnc = User.objects.create_user(email='sm275@x.it', password='x', cognome='Bianchi', nome='Carla',
+                                            livello_accesso='store', store=self.store,
+                                            ruolo=Role.objects.create(nome='Store Manager'))
+        self.persona = User.objects.create_user(email='p@x.it', password='x', cognome='Rossi', nome='Giulia',
+                                                store=self.store, ruolo=Role.objects.get(nome='Store Manager'))
+        self.admin = User.objects.create_user(email='a@x.it', password='x', cognome='A', nome='A', livello_accesso='admin')
+
+    def _client(self, utente):
+        c = APIClient()
+        c.force_authenticate(utente)
+        return c
+
+    def test_modificare_il_negozio_aggiorna_solo_il_profilo_del_negozio(self):
+        r = self._client(self.admin).patch(f'/api/stores/{self.store.id}/', {'email_store': 'nuova275@x.it'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.negozio.refresh_from_db()
+        self.pnc.refresh_from_db()
+        self.assertEqual(self.negozio.email, 'nuova275@x.it')
+        self.assertEqual((self.pnc.email, self.pnc.cognome, self.pnc.nome), ('sm275@x.it', 'Bianchi', 'Carla'))
+        self.assertEqual(User.objects.filter(livello_accesso='store', store=self.store).count(), 2)
+
+    def test_entrambi_vedono_le_stesse_persone(self):
+        def persone(utente):
+            dati = self._client(utente).get('/api/users/').json()
+            return {u['email'] for u in (dati['results'] if isinstance(dati, dict) else dati)}
+        self.assertEqual(persone(self.negozio), persone(self.pnc))
+        self.assertIn('p@x.it', persone(self.pnc))
+
+    def test_il_profilo_store_non_e_una_persona_nel_mapping(self):
+        dati = self._client(self.pnc).get(f'/api/stores/{self.store.id}/mapping/').json()
+        email = {u['email'] for u in dati['collaboratori']}
+        self.assertIn('p@x.it', email)
+        self.assertNotIn('sm275@x.it', email)
+
+
 class CompletamentoZoomTest(TestCase):
     def test_zoom_corsi_fatti_per_persona(self):
         from datetime import date, time
