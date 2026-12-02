@@ -553,7 +553,9 @@ def _compute_stats(query_params):
     data_da = query_params.get('data_da')
     data_a = query_params.get('data_a')
 
-    eventi_qs = Evento.objects.select_related('attivita').all()
+    # Le attività EHS hanno le loro Stats (sezione EHS) e non si sommano a queste (02/12/2026).
+    from events.models import TipologiaAttivita
+    eventi_qs = Evento.objects.select_related('attivita').exclude(attivita__tipologia=TipologiaAttivita.EHS)
     if attivita_id:
         eventi_qs = eventi_qs.filter(attivita_id=attivita_id)
     if tipologia:
@@ -644,7 +646,7 @@ def _compute_stats(query_params):
 
 class StatsView(APIView):
     """GET /stats/ — consuntivi attività per admin/HO/area."""
-    permission_classes = [IsAdminOrHOOrAreaEHS]
+    permission_classes = [IsAdminOrHOOrArea]  # Admin EHS ha le Stats EHS (02/12/2026)
 
     def get(self, request):
         # Calcolo sempre al momento: con la cache le presenze appena segnate o
@@ -655,7 +657,7 @@ class StatsView(APIView):
 
 class StatsExportView(APIView):
     """GET /stats/export/ — scarica Excel con i consuntivi."""
-    permission_classes = [IsAdminOrHOOrAreaEHS]
+    permission_classes = [IsAdminOrHOOrArea]
 
     def get(self, request):
         import openpyxl

@@ -1124,7 +1124,7 @@ class EHSMatriceView(APIView):
     def get(self, request):
         # La matrice "cosa deve fare chi" è consultabile da tutti gli utenti.
         return Response({
-            'corsi': EHSCorsoSerializer(EHSCorso.objects.filter(attivo=True).order_by('nome'), many=True).data,
+            'corsi': EHSCorsoSerializer(services.ordina_colonne_panel(EHSCorso.objects.filter(attivo=True)), many=True).data,
             'ruoli': [{'id': r.id, 'nome': r.nome} for r in
                       Role.objects.exclude(nome__in=services.RUOLI_ESCLUSI_OBBLIGHI).order_by('nome')],
             'mansioni': EHSMansioneSerializer(EHSMansione.objects.filter(attivo=True), many=True).data,
@@ -1321,3 +1321,63 @@ class EHSAvvisoView(APIView):
         avviso.letta = True
         avviso.save(update_fields=['letta'])
         return Response({'ok': True})
+
+
+class EHSStatsView(APIView):
+    """GET /ehs/stats/ — Stats EHS (solo Admin e Admin EHS), separate dalle Stats generali.
+    Filtri: corso, fornitore, negozio, data_da, data_a."""
+    permission_classes = [IsAdminEHS]
+
+    def get(self, request):
+        from .stats import calcola_stats_ehs
+        return Response(calcola_stats_ehs(request.query_params))
+
+
+class EHSStatsExportView(APIView):
+    """GET /ehs/stats/export/ — le Stats EHS in Excel, un foglio per vista."""
+    permission_classes = [IsAdminEHS]
+
+    def get(self, request):
+        import openpyxl
+        from django.http import HttpResponse
+        from openpyxl.styles import Alignment, Font, PatternFill
+        from .stats import calcola_stats_ehs
+        from users.audit import filtri_leggibili, log_download
+
+        dati = calcola_stats_ehs(request.query_params)
+        wb = openpyxl.Workbook()
+        wb.remove(wb.active)
+        colonne = ['Aule completate', 'Ore erogate', 'Presenti', 'Assenti', 'Maschi', 'Femmine', 'In presenza', 'Online']
+        chiavi = ['aule', 'ore_erogate', 'presenti', 'assenti', 'maschi', 'femmine', 'presenza', 'online']
+
+        def foglio(titolo, intestazioni, righe):
+            ws = wb.create_sheet(titolo)
+            ws.append(intestazioni)
+            for c in ws[1]:
+                c.font = Font(bold=True, color='FFFFFF')
+                c.fill = PatternFill('solid', fgColor='C00000')
+                c.alignment = Alignment(horizontal='center', wrap_text=True)
+            for r in righe:
+                ws.append(r)
+            ws.column_dimensions['A'].width = 40
+            for i in range(2, len(intestazioni) + 1):
+                ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = 14
+            ws.freeze_panes = 'A2'
+
+        tot = dati['totale']
+        foglio('Totale', ['Voce', 'Valore'],
+               [['Aule (tutti gli stati)', dati['aule_totali']], ['Persone formate (uniche)', tot['persone_formate']]]
+               + [[n, tot[k]] for n, k in zip(colonne, chiavi)]
+               + [[f'Aule {s["etichetta"].lower()}', s['aule']] for s in dati['stati']])
+        for titolo, chiave in (('Per corso', 'per_corso'), ('Per fornitore', 'per_fornitore'), ('Per negozio', 'per_negozio')):
+            foglio(titolo, [titolo.replace('Per ', '').capitalize()] + colonne,
+                   [[r['nome']] + [r[k] for k in chiavi] for r in dati[chiave]])
+        foglio('Registro formazioni', ['Corso', 'Totale', 'Da aula', 'Da import file', 'Manuali'],
+               [[r['corso'], r['totale'], r['aula'], r['import'], r['manuale']] for r in dati['registro']])
+
+        risposta = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        risposta['Content-Disposition'] = 'attachment; filename="stats_ehs.xlsx"'
+        wb.save(risposta)
+        log_download(request.user, 'Export Excel Stats EHS', f'{tot["aule"]} aule completate',
+                     filtri_leggibili(request.query_params, ('data_da', 'data_a', 'corso', 'fornitore', 'negozio')))
+        return risposta

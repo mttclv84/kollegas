@@ -1425,6 +1425,22 @@ def riepiloga(stati_persone, corsi_ids):
     return out
 
 
+# Ordine delle colonne del Panel (02/12/2026): Dirigenti e Preposti per primi, Compattatore e
+# Transpallet vicini in fondo a destra, gli altri in mezzo in ordine alfabetico.
+COLONNE_PANEL_PRIMA = ('dirigenti', 'preposti', 'antincendio', 'primo soccorso')
+COLONNE_PANEL_ULTIME = ('compattatore', 'transpallet')
+
+
+def ordina_colonne_panel(corsi):
+    def chiave(c):
+        for gruppo, elenco in ((0, COLONNE_PANEL_PRIMA), (2, COLONNE_PANEL_ULTIME)):
+            for i, nome in enumerate(elenco):
+                if c.codice.replace('_', ' ').lower() == nome or c.nome.lower().startswith(nome):
+                    return (gruppo, i, '')
+        return (1, 0, c.nome.lower())
+    return sorted(corsi, key=chiave)
+
+
 def _corsi_json(corsi):
     # richiedibile: ha almeno un fornitore, quindi si può chiedere un'aula da 'Nuova Richiesta'.
     return [{'id': c.id, 'nome': c.nome, 'durata_ore': c.durata_ore, 'richiedibile': c.offerte.exists()}
@@ -1438,7 +1454,7 @@ def completamento_obbligatori():
 
     persone = list(_persone_monitorate_tutte())
     stati = calcola_stati(persone)
-    corsi = list(EHSCorso.objects.filter(attivo=True, obblighi__isnull=False).distinct().order_by('nome'))
+    corsi = ordina_colonne_panel(EHSCorso.objects.filter(attivo=True, obblighi__isnull=False).distinct())
     corsi_ids = [c.id for c in corsi]
 
     aree = list(Area.objects.prefetch_related('stores').order_by('numero'))
@@ -1478,7 +1494,7 @@ def completamento_negozio(negozio):
 
     persone = list(persone_monitorate(negozio))
     stati = calcola_stati(persone)
-    corsi = list(EHSCorso.objects.filter(id__in={cid for s in stati.values() for cid in s}).order_by('nome'))
+    corsi = ordina_colonne_panel(EHSCorso.objects.filter(id__in={cid for s in stati.values() for cid in s}))
     return {
         'negozio': {'id': negozio.id, 'nome': negozio.nome},
         'corsi': _corsi_json(corsi),

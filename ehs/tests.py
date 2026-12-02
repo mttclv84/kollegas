@@ -300,6 +300,27 @@ class EHSFlussiTest(TestCase):
         for d in sessione.documenti.all():
             d.file.delete(save=False)
 
+    def test_stats_ehs_separate_dalle_stats_generali(self):
+        sessione = self._a_oggi(self._conferma(self._crea()))
+        Iscrizione.objects.create(evento=sessione.calendario_evento, user=self.collaboratore, stato='iscritto')
+        p = EHSPartecipante.objects.get(sessione=sessione)
+        services.chiudi_aula(sessione, {p.id: True}, None, self.f_rete)
+        self._crea()  # una richiesta ancora aperta conta tra le aule, non nelle ore
+        self.assertEqual(self._client(self.store_user).get('/api/ehs/stats/').status_code, 403)
+        dati = self._client(self.admin_ehs).get('/api/ehs/stats/').json()
+        self.assertEqual(dati['aule_totali'], 2)
+        self.assertEqual((dati['totale']['aule'], dati['totale']['presenti'], dati['totale']['ore_erogate']),
+                         (1, 1, float(sessione.durata_ore)))
+        self.assertEqual(dati['per_corso'][0]['nome'], 'Antincendio')
+        self.assertEqual(dati['registro'][0]['aula'], 1)
+        r = self._client(self.admin_ehs).get('/api/ehs/stats/export/')
+        self.assertEqual(r.status_code, 200)
+        # Admin EHS non vede più le Stats generali, e lì le aule EHS non si sommano
+        self.assertEqual(self._client(self.admin_ehs).get('/api/stats/').status_code, 403)
+        admin = User.objects.create_user(email='adm-st@x.it', password='x', cognome='A', nome='A', livello_accesso='admin')
+        nomi = [r['attivita_nome'] for r in self._client(admin).get('/api/stats/').json()['per_attivita']]
+        self.assertNotIn('Antincendio', nomi)
+
     def test_calendario_ehs_presenze_complete(self):
         sessione = self._a_oggi(self._conferma(self._crea()))
         Iscrizione.objects.create(evento=sessione.calendario_evento, user=self.collaboratore, stato='iscritto')
@@ -942,3 +963,66 @@ class ImportaFormazioneEHSTest(TestCase):
         reg = {(f.utente_id, f.corso.codice, f.data, f.ore) for f in EHSFormazione.objects.select_related('corso')}
         self.assertEqual(reg, {(anna.id, 'PREPOSTI', d1.date(), 12), (luca.id, 'TRANSPALLET', d2.date(), 4),
                                (vania.id, 'PREPOSTI', d2.date(), 8)})
+
+
+class OrdineColonnePanelTest(TestCase):
+    def test_dirigenti_preposti_prima_compattatore_transpallet_in_fondo(self):
+        from types import SimpleNamespace as C
+        corsi = [C(codice=c, nome=n) for c, n in [
+            ('TRANSPALLET', 'Transpallet'), ('SCALE', 'SCALE'), ('EHS0007', 'Primo soccorso'),
+            ('COMPATTATORE', 'Compattatore'), ('PREPOSTI', 'Preposti'), ('X1', 'Antincendio'),
+            ('DIRIGENTI', 'Dirigenti'), ('PINS', 'PiNS')]]
+        self.assertEqual([c.nome for c in services.ordina_colonne_panel(corsi)],
+                         ['Dirigenti', 'Preposti', 'Antincendio', 'Primo soccorso', 'PiNS', 'SCALE',
+                          'Compattatore', 'Transpallet'])
+
+
+class ImportaElencoCompletoTest(TestCase):
+    """Formato "Elenco completo": un solo foglio, negozio in colonna, intestazioni su due righe."""
+
+    def test_antincendio_primo_soccorso_e_addetti(self):
+        import datetime
+        import io
+        import tempfile
+        import openpyxl
+        from django.core.management import call_command
+        from users.models import Role
+        from .models import EHSFormazione
+        tm = Role.objects.get_or_create(nome='Team Manager')[0]
+        bari = Store.objects.create(nome='Bari', comune='Bari', provincia='BA', email_store='ba@s.it', codice_store='284')
+        roma = Store.objects.create(nome='Roma', comune='Roma', provincia='RM', email_store='rm@s.it', codice_store='274')
+        anna = User.objects.create_user(email='a@x.it', password='x', cognome='Rossi', nome='Anna', store=bari, ruolo=tm)
+        luca = User.objects.create_user(email='l@x.it', password='x', cognome='Neri', nome='Luca', store=roma, ruolo=tm)
+        d1, d2, d3 = (datetime.datetime(2023, 3, 1), datetime.datetime(2024, 6, 5), datetime.datetime(2025, 1, 9))
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = 'Elenco completo'
+        ws.append(['Anagrafica', None, None, None, None, 'Attrezzature', None, 'Preposti', None,
+                   'Antincendio', None, None, None, 'Primo soccorso', None])
+        ws.append(['Negozio', 'Cognome', 'Nome', 'In forza', 'Job title', 'Compattatore', 'Transpallet',
+                   'Particolare e aggiuntiva', 'Aggiornamento', 'Rischio 2', 'Agg. rischio 2', 'Rischio 3 (alto)',
+                   'Agg. rischio 3', 'Formazione', 'Aggiornamento'])
+        ws.append(['284 Bari', 'Rossi', 'Anna', 'Sì', 'TM', d1, None, None, None, d2, None, None, None, d3, None])
+        ws.append(['274 Roma Est', 'Neri', 'Luca', 'No', 'TM', None, d1, d2, d3, None, None, d1, None, None, None])
+        with tempfile.TemporaryDirectory() as cartella:
+            percorso = f'{cartella}/Elenco_completo.xlsx'
+            wb.save(percorso)
+            call_command('importa_formazione_ehs', percorso, '--applica', stdout=io.StringIO())
+        reg = {(f.utente_id, f.corso.codice, f.data, f.note) for f in EHSFormazione.objects.select_related('corso')}
+        self.assertEqual(reg, {
+            (anna.id, 'COMPATTATORE', d1.date(), 'Import file formazione negozio'),
+            (anna.id, 'ANTINCENDIO', d2.date(), 'Rischio 2'),
+            (anna.id, 'PRIMO_SOCCORSO', d3.date(), 'Import file formazione negozio'),
+            (luca.id, 'TRANSPALLET', d1.date(), 'Import file formazione negozio'),
+            (luca.id, 'PREPOSTI', d2.date(), 'Import file formazione negozio'),
+            (luca.id, 'PREPOSTI', d3.date(), 'Import file formazione negozio'),
+            (luca.id, 'ANTINCENDIO', d1.date(), 'Rischio 3'),
+        })
+        # addetti: Anna (in forza) prende le due mansioni, Luca (non in forza) nessuna
+        self.assertEqual(sorted(m.nome for m in anna.ehs_mansioni.all()), ['Addetto Antincendio', 'Addetto Primo Soccorso'])
+        self.assertFalse(luca.ehs_mansioni.exists())
+        # e quindi il Panel le chiede solo agli addetti
+        stati = services.calcola_stati([anna, luca])
+        codici = lambda u: {EHSCorso.objects.get(pk=c).codice for c in stati[u.id]}
+        self.assertTrue({'ANTINCENDIO', 'PRIMO_SOCCORSO'} <= codici(anna))
+        self.assertFalse({'ANTINCENDIO', 'PRIMO_SOCCORSO'} & codici(luca))
