@@ -874,3 +874,54 @@ class EHSRegoleAuleTest(TestCase):
         services.proponi_data(altra, self.f_rete, _prossima_mezzora(13), 'Doc', '333', partecipanti_min=3,
                               partecipanti_max=8, modalita='PRESENZA')
         self.assertEqual(altra.stato, 'DATA_PROPOSTA')
+
+
+class ImportaFormazioneEHSTest(TestCase):
+    """Il comando riconosce le colonne dall'intestazione: i file dei negozi hanno fogli,
+    righe di intestazione e colonne in posizioni diverse."""
+
+    def _file(self, cartella, nome, foglio, righe_sopra, colonne, dati):
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = foglio
+        for _ in range(righe_sopra):
+            ws.append(['Riga di gruppo'])
+        ws.append(colonne)
+        for r in dati:
+            ws.append(r)
+        percorso = f'{cartella}/{nome}'
+        wb.save(percorso)
+        return percorso
+
+    def test_cartella_con_formati_diversi(self):
+        import datetime
+        import io
+        import tempfile
+        from django.core.management import call_command
+        from users.models import Role
+        from .models import EHSFormazione
+        tm = Role.objects.get_or_create(nome='Team Manager')[0]
+        bari = Store.objects.create(nome='Bari', comune='Bari', provincia='BA', email_store='ba@s.it', codice_store='284')
+        torino = Store.objects.create(nome='Torino', comune='Torino', provincia='TO', email_store='to@s.it', codice_store='279')
+        anna = User.objects.create_user(email='a@x.it', password='x', cognome='Rossi', nome='Anna', store=bari, ruolo=tm)
+        luca = User.objects.create_user(email='l@x.it', password='x', cognome='Neri', nome='Luca', store=torino, ruolo=tm)
+        d1, d2 = datetime.datetime(2024, 5, 10), datetime.datetime(2025, 3, 2)
+        futura = datetime.datetime.now() + datetime.timedelta(days=30)
+        with tempfile.TemporaryDirectory() as cartella:
+            # Bari: foglio standard, intestazione sulla riga 3, colonne spostate.
+            self._file(cartella, '284 BARI_EHS.xlsx', 'ELENCO FORMAZIONI', 2,
+                       ['ID', 'Cognome', 'Nome', 'Ore Compattatore', 'Data Particolare e aggiuntiva Preposti',
+                        'Ore Particolare e aggiuntiva Preposti', 'Data formazione scale'],
+                       [[1, 'Rossi', 'Anna', 2, d1, 12, 'FORMARE']])
+            # Torino: altro foglio, intestazione sulla riga 2, niente Job Title, data futura.
+            self._file(cartella, '279 TORINO_EHS.xlsx', 'Foglio1', 1,
+                       ['Cognome', 'Nome', 'Data Transpallet manuale + elettrico MMC', 'Ore MMC',
+                        'Data Aggiornamento Preposti', 'Ore Aggiornamento Preposti'],
+                       [['Neri', 'Luca', d2, 4, futura, 6], ['Sconosciuto', 'X', d2, 4, None, None]])
+            out = io.StringIO()
+            call_command('importa_formazione_ehs', cartella, stdout=out)
+            self.assertEqual(EHSFormazione.objects.count(), 0)  # prova: nulla salvato
+            call_command('importa_formazione_ehs', cartella, '--applica', stdout=out)
+        reg = {(f.utente_id, f.corso.codice, f.data, f.ore) for f in EHSFormazione.objects.select_related('corso')}
+        self.assertEqual(reg, {(anna.id, 'PREPOSTI', d1.date(), 12), (luca.id, 'TRANSPALLET', d2.date(), 4)})
