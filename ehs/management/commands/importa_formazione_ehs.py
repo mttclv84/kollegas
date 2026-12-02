@@ -1,6 +1,7 @@
 import collections
 import datetime
 import re
+import unicodedata
 from pathlib import Path
 
 import openpyxl
@@ -57,7 +58,16 @@ MANSIONE_DA_JOB_TITLE = {
 
 
 def norm(s):
-    return ' '.join(str(s or '').split()).lower()
+    """Minuscolo, spazi normalizzati e senza accenti: "Bär" nel file è "Bar" in Kollegas."""
+    testo = unicodedata.normalize('NFKD', str(s or ''))
+    testo = ''.join(c for c in testo if not unicodedata.combining(c))
+    return ' '.join(testo.split()).lower()
+
+
+def nomi_compatibili(nome_file, nome_kollegas):
+    """Un nome è l'inizio dell'altro, parola per parola: "Vania" e "Vania Camila"."""
+    a, b = norm(nome_file).split(), norm(nome_kollegas).split()
+    return bool(a) and bool(b) and (a == b[:len(a)] or b == a[:len(b)])
 
 
 def data_valida(v):
@@ -162,9 +172,11 @@ class Command(BaseCommand):
         self.utenti = list(User.objects.filter(is_active=True).exclude(livello_accesso__in=('store', 'fornitore'))
                            .exclude(ruolo__nome__in=RUOLI_ESCLUSI_OBBLIGHI).select_related('store', 'ruolo'))
         self.per_nome = collections.defaultdict(list)
+        self.per_cognome = collections.defaultdict(list)
         for u in self.utenti:
             self.per_nome[norm(f'{u.cognome} {u.nome}')].append(u)
             self.per_nome[norm(f'{u.nome} {u.cognome}')].append(u)
+            self.per_cognome[norm(u.cognome)].append(u)
 
         self.totali = collections.Counter()
         with transaction.atomic():
@@ -199,6 +211,13 @@ class Command(BaseCommand):
                 continue
             nome_file = ' '.join(f'{cognome} {nome or ""}'.split())
             candidati = {u.id: u for u in self.per_nome.get(norm(nome_file), [])}
+            parziale = False
+            if not candidati and nome:
+                # Nome scritto solo in parte (un secondo nome in più o in meno): vale solo nello
+                # stesso negozio del file e se la persona è una sola, per non confondere omonimi.
+                candidati = {u.id: u for u in self.per_cognome.get(norm(cognome), [])
+                             if u.store_id == negozio.id and nomi_compatibili(nome, u.nome)}
+                parziale = len(candidati) == 1
             if len(candidati) > 1:
                 stesso_negozio = {k: u for k, u in candidati.items() if u.store_id == negozio.id}
                 candidati = stesso_negozio if len(stesso_negozio) == 1 else candidati
@@ -212,6 +231,9 @@ class Command(BaseCommand):
             if u.id in abbinati:
                 continue
             abbinati.add(u.id)
+            if parziale:
+                self.log['abbinati con il nome scritto in parte (da verificare)'].append(
+                    (nome_file, f'{u.cognome} {u.nome}', u.ruolo.nome if u.ruolo else None))
             if u.store_id != negozio.id:
                 self.log['abbinati in altro negozio (trasferiti?)'].append(
                     (nome_file, u.store.nome if u.store else None))

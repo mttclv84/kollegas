@@ -916,6 +916,8 @@ class ImportaFormazioneEHSTest(TestCase):
         torino = Store.objects.create(nome='Torino', comune='Torino', provincia='TO', email_store='to@s.it', codice_store='279')
         anna = User.objects.create_user(email='a@x.it', password='x', cognome='Rossi', nome='Anna', store=bari, ruolo=tm)
         luca = User.objects.create_user(email='l@x.it', password='x', cognome='Neri', nome='Luca', store=torino, ruolo=tm)
+        vania = User.objects.create_user(email='v@x.it', password='x', cognome='Bar Tarus', nome='Vania Camila',
+                                         store=bari, ruolo=tm)
         d1, d2 = datetime.datetime(2024, 5, 10), datetime.datetime(2025, 3, 2)
         futura = datetime.datetime.now() + datetime.timedelta(days=30)
         with tempfile.TemporaryDirectory() as cartella:
@@ -923,7 +925,11 @@ class ImportaFormazioneEHSTest(TestCase):
             self._file(cartella, '284 BARI_EHS.xlsx', 'ELENCO FORMAZIONI', 2,
                        ['ID', 'Cognome', 'Nome', 'Ore Compattatore', 'Data Particolare e aggiuntiva Preposti',
                         'Ore Particolare e aggiuntiva Preposti', 'Data formazione scale'],
-                       [[1, 'Rossi', 'Anna', 2, d1, 12, 'FORMARE']])
+                       [[1, 'Rossi', 'Anna', 2, d1, 12, 'FORMARE'],
+                        # accento e secondo nome: "Bär Tarus Vania" è "Bar Tarus Vania Camila" di Bari
+                        [2, 'Bär Tarus', 'Vania', None, d2, 8, None],
+                        # nome parziale ma in un altro negozio: non si abbina
+                        [3, 'Neri', 'Lu', None, d2, 8, None]])
             # Torino: altro foglio, intestazione sulla riga 2, niente Job Title, data futura.
             self._file(cartella, '279 TORINO_EHS.xlsx', 'Foglio1', 1,
                        ['Cognome', 'Nome', 'Data Transpallet manuale + elettrico MMC', 'Ore MMC',
@@ -934,4 +940,5 @@ class ImportaFormazioneEHSTest(TestCase):
             self.assertEqual(EHSFormazione.objects.count(), 0)  # prova: nulla salvato
             call_command('importa_formazione_ehs', cartella, '--applica', stdout=out)
         reg = {(f.utente_id, f.corso.codice, f.data, f.ore) for f in EHSFormazione.objects.select_related('corso')}
-        self.assertEqual(reg, {(anna.id, 'PREPOSTI', d1.date(), 12), (luca.id, 'TRANSPALLET', d2.date(), 4)})
+        self.assertEqual(reg, {(anna.id, 'PREPOSTI', d1.date(), 12), (luca.id, 'TRANSPALLET', d2.date(), 4),
+                               (vania.id, 'PREPOSTI', d2.date(), 8)})
