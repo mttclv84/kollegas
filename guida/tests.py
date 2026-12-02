@@ -32,7 +32,14 @@ class GuidaTest(TestCase):
         forn = self._client('fornitore').get('/api/guida/').json()
         self.assertEqual((len(forn), forn[2]['titolo']), (11, 'Rispondere a una richiesta'))
         self.assertEqual(sum(1 for x in forn if x['immagine_percorso']), 9)
-        self.assertEqual(self._client('admin_ehs').get('/api/guida/').json(), [])
+        ehs = self._client('admin_ehs')
+        self.assertEqual(len(ehs.get('/api/guida/').json()), 11)  # di default la guida fornitore
+        self.assertEqual(len(ehs.get('/api/guida/', {'profilo': 'store'}).json()), 10)
+        self.assertEqual(len(ehs.get('/api/guida/', {'profilo': 'ho'}).json()), 11)  # altri profili no
+        primo = ehs.get('/api/guida/').json()[0]['id']
+        self.assertEqual(ehs.post('/api/guida/', {'profilo': 'store', 'titolo': 'X'}, format='json').status_code, 403)
+        self.assertEqual(ehs.patch(f'/api/guida/{primo}/', {'titolo': 'X'}, format='json').status_code, 403)
+        self.assertEqual(ehs.delete(f'/api/guida/{primo}/').status_code, 403)
         ho = self._client('ho').get('/api/guida/').json()
         self.assertEqual((len(ho), ho[2]['titolo']), (10, 'Creare una formazione'))
         self.assertTrue(all(x['immagine_percorso'] for x in ho[:9]))  # l'ultimo argomento è senza screenshot

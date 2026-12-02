@@ -7,6 +7,8 @@ from users.permissions import IsAdmin
 from .models import ArgomentoGuida
 from .serializers import ArgomentoGuidaSerializer
 
+PROFILI_ADMIN_EHS = ('fornitore', 'store')
+
 
 class _PermessiGuida:
     """Leggono tutti (solo gli argomenti attivi del proprio profilo); scrive solo l'Admin."""
@@ -23,6 +25,10 @@ class _PermessiGuida:
         if user.livello_accesso == 'admin':
             profilo = self.request.query_params.get('profilo')
             return qs.filter(profilo=profilo) if profilo else qs
+        if user.livello_accesso == 'admin_ehs':
+            # L'Admin EHS consulta (senza modificare) le guide di fornitori e store.
+            profilo = self.request.query_params.get('profilo')
+            return qs.filter(profilo=profilo if profilo in PROFILI_ADMIN_EHS else 'fornitore', attivo=True)
         return qs.filter(profilo=user.livello_accesso, attivo=True)
 
 
