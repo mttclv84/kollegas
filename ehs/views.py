@@ -309,7 +309,7 @@ class EHSProponiDataView(BaseEHSSessioneActionView):
         if not data_proposta:
             return Response({'detail': 'data_proposta obbligatoria (ISO datetime).'}, status=400)
         if not docente_nome or not docente_telefono:
-            return Response({'detail': 'Nome e telefono del docente sono obbligatori.'}, status=400)
+            return Response({'detail': 'Nome del docente e telefono (docente o ente) sono obbligatori.'}, status=400)
         link_online = request.data.get('link_online')
         link_online = link_online.strip() if isinstance(link_online, str) else None
         try:
@@ -357,7 +357,8 @@ class EHSChiudiAulaView(BaseEHSSessioneActionView):
         presenze, assenze_motivo = {}, {}
         for p in sessione.partecipanti.all():
             presenze[p.id] = str(request.data.get(f'presente_{p.id}', '')).lower() in ('true', '1', 'on')
-            motivo = request.data.get(f'motivo_{p.id}')
+            # Il motivo dell'assenza non è un'informazione del fornitore: lo indica solo l'Admin.
+            motivo = request.data.get(f'motivo_{p.id}') if request.user.livello_accesso != 'fornitore' else None
             if motivo:
                 assenze_motivo[p.id] = motivo
         try:

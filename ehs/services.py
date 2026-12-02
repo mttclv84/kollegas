@@ -443,7 +443,7 @@ def proponi_data(sessione, fornitore, data_proposta, docente_nome, docente_telef
     if sessione.stato not in ('RICHIESTA_INVIATA', 'DATA_CONTROPROPOSTA'):
         raise TransizioneNonValida(f'Non è possibile proporre una data dallo stato {sessione.stato}.')
     if not docente_nome or not docente_telefono:
-        raise TransizioneNonValida('Nome e telefono del docente sono obbligatori.')
+        raise TransizioneNonValida('Nome del docente e telefono (docente o ente) sono obbligatori.')
     online = (modalita or sessione.modalita) == 'ONLINE'
     sessione.partecipanti_min, sessione.partecipanti_max = _valida_min_max(partecipanti_min, partecipanti_max, online)
     _valida_mezzora(data_proposta, 'Data proposta')
@@ -642,8 +642,11 @@ def _verifica_cancellazione(sessione, utente, cosa):
 
 
 def rimuovi_partecipante(sessione, partecipante, utente):
-    """Cancella l'iscrizione di un partecipante a una sessione confermata (store,
-    fornitore o Admin), nel rispetto della regola dei 7 giorni."""
+    """Cancella l'iscrizione di un partecipante a una sessione confermata (store o Admin),
+    nel rispetto della regola dei 7 giorni. Il fornitore non toglie persone: decisione
+    del 02/12/2026, su richiesta dei fornitori stessi."""
+    if utente.livello_accesso == 'fornitore':
+        raise TransizioneNonValida("Le iscrizioni le gestisce lo store: chiedi a lui di togliere la persona.")
     completata = sessione.stato == 'COMPLETATA' and senza_limiti(utente)
     if sessione.stato != 'CONFERMATA' and not completata:
         raise TransizioneNonValida(f'Non è possibile rimuovere partecipanti dallo stato {sessione.stato}.')
@@ -1018,7 +1021,7 @@ def crea_aula_fornitore(fornitore, corso, negozio, data, docente_nome, docente_t
         raise TransizioneNonValida("La data dell'aula deve essere futura.")
     docente_nome, docente_telefono = (docente_nome or '').strip(), (docente_telefono or '').strip()
     if not docente_nome or not docente_telefono:
-        raise TransizioneNonValida('Nome e telefono del docente sono obbligatori.')
+        raise TransizioneNonValida('Nome del docente e telefono (docente o ente) sono obbligatori.')
     minimo, massimo = _valida_min_max(partecipanti_min, partecipanti_max, modalita == 'ONLINE')
     if modalita not in ('PRESENZA', 'ONLINE'):
         raise TransizioneNonValida('Indica se la formazione sarà in presenza o online.')

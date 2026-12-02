@@ -228,7 +228,10 @@ class EHSFlussiTest(TestCase):
         sessione = self._conferma(self._crea(), giorni=10)
         Iscrizione.objects.create(evento=sessione.calendario_evento, user=self.collaboratore, stato='iscritto')
         p = EHSPartecipante.objects.get(sessione=sessione)
-        r = self._client(self.f_rete).delete(f'/api/ehs/sessioni/{sessione.id}/partecipanti/{p.id}/')
+        url = f'/api/ehs/sessioni/{sessione.id}/partecipanti/{p.id}/'
+        # il fornitore non toglie persone (02/12/2026): le iscrizioni le gestisce lo store
+        self.assertEqual(self._client(self.f_rete).delete(url).status_code, 403)
+        r = self._client(self.store_user).delete(url)
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()['partecipanti'], [])
         services.annulla_sessione(sessione, self.store_user)
@@ -248,9 +251,12 @@ class EHSFlussiTest(TestCase):
         p = EHSPartecipante.objects.get(sessione=sessione)
         self._a_oggi(sessione)
         c = self._client(self.f_rete)
-        r = c.post(f'/api/ehs/sessioni/{sessione.id}/chiudi-aula/', {f'presente_{p.id}': 'true'}, format='multipart')
+        r = c.post(f'/api/ehs/sessioni/{sessione.id}/chiudi-aula/',
+                   {f'presente_{p.id}': 'false', f'motivo_{p.id}': 'ferie'}, format='multipart')
         self.assertEqual(r.status_code, 200, r.content)
         self.assertEqual(r.json()['stato'], 'COMPLETATA')
+        p.refresh_from_db()
+        self.assertEqual(p.assente_motivo, '')  # il motivo dell'assenza non lo indica il fornitore
         self.assertEqual(r.json()['documenti'], [])
         self.assertIsNotNone(r.json()['scadenza_caricamento'])
 
