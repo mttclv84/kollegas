@@ -355,6 +355,10 @@ class EHSFlussiTest(TestCase):
         self.assertIsNotNone(docs['presenze']['archiviato_il'])
         self.assertFalse(docs['presenze']['disponibile'])
         self.assertTrue(docs['attestati']['disponibile'])
+        # i Registri sanno quali documenti sono in archivio (in pagina: ARK)
+        reg = next(x for x in c.get('/api/ehs/registri/').json() if x['id'] == sessione.id)
+        self.assertEqual({d['tipo']: d['archiviato_il'] is not None for d in reg['documenti']},
+                         {'presenze': True, 'attestati': False})
         r = c.get(f'/api/ehs/registri/{sessione.id}/file/{docs["presenze"]["id"]}/')
         self.assertEqual(r.status_code, 410)
         self.assertIn('archiviato', r.json()['detail'])

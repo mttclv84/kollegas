@@ -48,6 +48,7 @@ from .serializers import (
     EHSObbligoSerializer,
     EHSPersonaSerializer,
     EHSSessioneDetailSerializer,
+    EHSSessioneDocumentoSerializer,
     EHSSessioneListSerializer,
 )
 from .services import TransizioneNonValida
@@ -980,8 +981,8 @@ class EHSRegistriView(APIView):
                      'presente': p.presente}
                     for p in s.partecipanti.all()
                 ],
-                'documenti': [{'id': d.id, 'nome_originale': d.nome_originale, 'tipo': d.tipo}
-                              for d in s.documenti.all()],
+                # Con archiviato_il e disponibile la pagina segna ARK e i file da ricaricare.
+                'documenti': EHSSessioneDocumentoSerializer(s.documenti.all(), many=True).data,
                 'presenze_caricate_il': s.presenze_caricate_il,
                 'attestati_caricati_il': s.attestati_caricati_il,
             }
