@@ -497,3 +497,38 @@ class EHSFormazione(models.Model):
         giorni = self.corso.scadenza_giorni
         self.scadenza = self.data + timedelta(days=giorni) if giorni else None
         super().save(*args, **kwargs)
+
+
+class EHSRichiestaInserimento(models.Model):
+    """Richiesta dello store di registrare una formazione svolta ma non arrivata in
+    automatico (Panel > Persone e registro). La approva Admin o EHS Admin in
+    Richieste di modifica EHS; approvata, la formazione entra nel registro."""
+    STATO_CHOICES = [
+        ('pending', 'In attesa'),
+        ('approvata', 'Approvata'),
+        ('rifiutata', 'Rifiutata'),
+    ]
+    richiedente = models.ForeignKey(
+        'users.User', on_delete=models.SET_NULL, null=True, related_name='ehs_richieste_inserimento',
+    )
+    utente = models.ForeignKey('users.User', on_delete=models.CASCADE, related_name='ehs_inserimenti_richiesti')
+    corso = models.ForeignKey(EHSCorso, on_delete=models.CASCADE, related_name='richieste_inserimento')
+    data = models.DateField()
+    motivazione = models.TextField()
+    stato = models.CharField(max_length=10, choices=STATO_CHOICES, default='pending')
+    formazione = models.OneToOneField(
+        EHSFormazione, on_delete=models.SET_NULL, null=True, blank=True, related_name='richiesta_inserimento',
+    )
+    processed_by = models.ForeignKey(
+        'users.User', on_delete=models.SET_NULL, null=True, blank=True, related_name='ehs_inserimenti_decisi',
+    )
+    processed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Richiesta di inserimento formazione EHS'
+        verbose_name_plural = 'Richieste di inserimento formazione EHS'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.utente} — {self.corso} ({self.data}) [{self.stato}]'

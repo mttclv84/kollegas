@@ -37,6 +37,7 @@ from .models import (
     EHSObbligo,
     EHSPartecipante,
     EHSSessione,
+    EHSRichiestaInserimento,
     EHSSessioneDocumento,
 )
 from .serializers import (
@@ -1381,3 +1382,63 @@ class EHSStatsExportView(APIView):
         log_download(request.user, 'Export Excel Stats EHS', f'{tot["aule"]} aule completate',
                      filtri_leggibili(request.query_params, ('data_da', 'data_a', 'corso', 'fornitore', 'negozio')))
         return risposta
+
+
+def _richiesta_inserimento_json(r):
+    return {
+        'id': r.id, 'stato': r.stato, 'data': r.data, 'motivazione': r.motivazione,
+        'utente': r.utente_id, 'utente_nome': r.utente.nome_completo,
+        'utente_ruolo': r.utente.ruolo.nome if r.utente.ruolo else None,
+        'corso': r.corso_id, 'corso_nome': r.corso.nome,
+        'negozio_nome': r.utente.store.nome if r.utente.store else None,
+        'richiedente_nome': r.richiedente.nome_completo if r.richiedente else None,
+        'processed_by_nome': r.processed_by.nome_completo if r.processed_by else None,
+        'created_at': r.created_at,
+    }
+
+
+class EHSRichiesteInserimentoView(APIView):
+    """GET /ehs/richieste-inserimento/?stato= — lo store vede le richieste del proprio
+    negozio, Admin ed EHS Admin tutte. POST {utente, corso, data, motivazione} — solo store."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        qs = EHSRichiestaInserimento.objects.select_related(
+            'utente', 'utente__ruolo', 'utente__store', 'corso', 'richiedente', 'processed_by')
+        if user.livello_accesso == 'store':
+            qs = qs.filter(utente__store_id=user.store_id) if user.store_id else qs.none()
+        elif user.livello_accesso not in services.LIVELLI_APPROVA_INSERIMENTO:
+            return Response(status=403)
+        stato = request.query_params.get('stato')
+        if stato:
+            qs = qs.filter(stato=stato)
+        return Response([_richiesta_inserimento_json(r) for r in qs])
+
+    def post(self, request):
+        from django.utils.dateparse import parse_date
+
+        data = parse_date(str(request.data.get('data') or ''))
+        try:
+            r = services.crea_richiesta_inserimento(
+                request.user, request.data.get('utente'), request.data.get('corso'), data,
+                request.data.get('motivazione'))
+        except services.TransizioneNonValida as e:
+            return Response({'detail': str(e)}, status=400)
+        return Response(_richiesta_inserimento_json(r), status=201)
+
+
+class EHSRichiestaInserimentoDecisioneView(APIView):
+    """POST /ehs/richieste-inserimento/<pk>/ {azione: 'approva'|'rifiuta'} — Admin, EHS Admin."""
+    permission_classes = [IsAdminEHS]
+
+    def post(self, request, pk):
+        richiesta = get_object_or_404(EHSRichiestaInserimento, pk=pk)
+        azione = request.data.get('azione')
+        if azione not in ('approva', 'rifiuta'):
+            return Response({'detail': 'Azione non valida.'}, status=400)
+        try:
+            services.decidi_richiesta_inserimento(richiesta, request.user, approva=azione == 'approva')
+        except services.TransizioneNonValida as e:
+            return Response({'detail': str(e)}, status=400)
+        return Response(_richiesta_inserimento_json(richiesta))

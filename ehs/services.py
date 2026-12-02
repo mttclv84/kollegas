@@ -1632,3 +1632,58 @@ def svuota_esportazione(esportazione, utente, conferma):
         esportazione.svuotata_il, esportazione.svuotata_da = now, utente
         esportazione.save(update_fields=['svuotata_il', 'svuotata_da'])
     return esportazione
+
+
+# --- Inserimento manuale chiesto dallo store (con approvazione) ----------------
+
+LIVELLI_APPROVA_INSERIMENTO = ('admin', 'admin_ehs')
+
+
+def crea_richiesta_inserimento(richiedente, utente_id, corso_id, data, motivazione):
+    """Lo store chiede di registrare una formazione già svolta da un proprio collaboratore."""
+    from datetime import date as _date
+
+    from .models import EHSCorso, EHSFormazione, EHSRichiestaInserimento
+
+    if richiedente.livello_accesso != 'store' or not richiedente.store_id:
+        raise TransizioneNonValida('Solo lo store invia richieste di inserimento: Admin ed EHS Admin registrano direttamente.')
+    motivazione = (motivazione or '').strip()
+    if not (utente_id and corso_id and data and motivazione):
+        raise TransizioneNonValida('Formazione, data e motivazione sono obbligatorie.')
+    utente = persone_monitorate(richiedente.store).filter(pk=utente_id).first()
+    if utente is None:
+        raise TransizioneNonValida('La persona non è del tuo negozio.')
+    corso = EHSCorso.objects.filter(pk=corso_id, attivo=True).first()
+    if corso is None:
+        raise TransizioneNonValida('Formazione non trovata.')
+    if data > _date.today():
+        raise TransizioneNonValida('La data non può essere futura: si registra una formazione già svolta.')
+    if EHSFormazione.objects.filter(utente=utente, corso=corso, data=data).exists():
+        raise TransizioneNonValida('Questa formazione con questa data è già registrata per la persona.')
+    if EHSRichiestaInserimento.objects.filter(utente=utente, corso=corso, data=data, stato='pending').exists():
+        raise TransizioneNonValida("C'è già una richiesta in attesa per questa persona, formazione e data.")
+    return EHSRichiestaInserimento.objects.create(
+        richiedente=richiedente, utente=utente, corso=corso, data=data, motivazione=motivazione)
+
+
+@transaction.atomic
+def decidi_richiesta_inserimento(richiesta, decisore, approva):
+    """Approvata: la formazione entra nel registro (fonte 'manuale'). Rifiutata: nulla cambia."""
+    from .models import EHSFormazione
+
+    if decisore.livello_accesso not in LIVELLI_APPROVA_INSERIMENTO:
+        raise TransizioneNonValida('Solo Admin ed EHS Admin approvano gli inserimenti manuali.')
+    if richiesta.stato != 'pending':
+        raise TransizioneNonValida('La richiesta è già stata decisa.')
+    if approva:
+        if EHSFormazione.objects.filter(utente=richiesta.utente, corso=richiesta.corso, data=richiesta.data).exists():
+            raise TransizioneNonValida('Questa formazione con questa data è già registrata per la persona.')
+        richiesta.formazione = EHSFormazione.objects.create(
+            utente=richiesta.utente, corso=richiesta.corso, data=richiesta.data,
+            ore=richiesta.corso.durata_ore, fonte='manuale', creata_da=richiesta.richiedente,
+            note=f'Richiesta dello store: {richiesta.motivazione}'[:300])
+    richiesta.stato = 'approvata' if approva else 'rifiutata'
+    richiesta.processed_by = decisore
+    richiesta.processed_at = timezone.now()
+    richiesta.save()
+    return richiesta

@@ -657,6 +657,38 @@ class EHSFormazioneObbligatoriaTest(TestCase):
         c.force_authenticate(user)
         return c
 
+    def test_inserimento_manuale_store_con_approvazione(self):
+        from .models import EHSFormazione
+        store, ehs = self._client(self.store_user), self._client(self.admin_ehs)
+        ieri = (timezone.now().date() - timedelta(days=1)).isoformat()
+        dati = {'utente': self.tm_user.id, 'corso': self.corso.id, 'data': ieri, 'motivazione': 'Aula esterna'}
+        # Motivazione obbligatoria, niente date future, solo persone del proprio negozio.
+        self.assertEqual(store.post('/api/ehs/richieste-inserimento/', {**dati, 'motivazione': ' '}, format='json').status_code, 400)
+        domani = (timezone.now().date() + timedelta(days=1)).isoformat()
+        self.assertEqual(store.post('/api/ehs/richieste-inserimento/', {**dati, 'data': domani}, format='json').status_code, 400)
+        self.assertEqual(store.post('/api/ehs/richieste-inserimento/', {**dati, 'utente': self.altro_user.id},
+                                    format='json').status_code, 400)
+        r = store.post('/api/ehs/richieste-inserimento/', dati, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertFalse(EHSFormazione.objects.filter(utente=self.tm_user).exists())  # non ancora nel registro
+        self.assertEqual(store.post('/api/ehs/richieste-inserimento/', dati, format='json').status_code, 400)  # doppione
+        # Lo store non decide, l'area non vede.
+        self.assertEqual(store.post(f"/api/ehs/richieste-inserimento/{r.data['id']}/", {'azione': 'approva'},
+                                    format='json').status_code, 403)
+        self.assertEqual(self._client(self.area).get('/api/ehs/richieste-inserimento/').status_code, 403)
+        self.assertEqual([x['id'] for x in ehs.get('/api/ehs/richieste-inserimento/', {'stato': 'pending'}).json()],
+                         [r.data['id']])
+        a = ehs.post(f"/api/ehs/richieste-inserimento/{r.data['id']}/", {'azione': 'approva'}, format='json')
+        self.assertEqual((a.status_code, a.data['stato']), (200, 'approvata'))
+        f = EHSFormazione.objects.get(utente=self.tm_user, corso=self.corso)
+        self.assertEqual((f.fonte, str(f.data), f.creata_da), ('manuale', ieri, self.store_user))
+        self.assertEqual(ehs.post(f"/api/ehs/richieste-inserimento/{r.data['id']}/", {'azione': 'rifiuta'},
+                                  format='json').status_code, 400)  # già decisa
+        # Rifiutata: il registro non cambia.
+        r2 = store.post('/api/ehs/richieste-inserimento/', {**dati, 'data': '2025-01-10'}, format='json')
+        ehs.post(f"/api/ehs/richieste-inserimento/{r2.data['id']}/", {'azione': 'rifiuta'}, format='json')
+        self.assertEqual(EHSFormazione.objects.filter(utente=self.tm_user).count(), 1)
+
     def test_scadenza_calcolata_dal_corso(self):
         from .models import EHSFormazione
         f = EHSFormazione.objects.create(utente=self.tm_user, corso=self.corso,
