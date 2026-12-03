@@ -57,7 +57,7 @@ PASSWORD_NEGOZIO = 'Primark01!'
 
 # Ruoli che il file non contiene: chi li ha non viene disattivato
 RUOLI_NON_NEL_FILE = {'P&C Admin', 'Stage P&C', 'Retail Assistant'}
-LIVELLI_INTOCCABILI = ('admin', 'admin_ehs', 'fornitore', 'store')
+LIVELLI_INTOCCABILI = ('admin', 'admin_ehs', 'fornitore', 'store', 'pc')
 
 
 def parole(s):

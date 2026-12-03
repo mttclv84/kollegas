@@ -9,7 +9,7 @@ from django.utils import timezone
 from .models import Iscrizione, RichiestaCancellazione
 from .serializers import IscrizioneSerializer, RichiestaCancellazioneSerializer
 from users.accesso import MESSAGGIO_SOLA_VISIONE_EHS, sola_visione_ehs
-from users.negozio import negozio_attivo_id, opera_per_negozio
+from users.negozio import LIVELLI_ACCOUNT_SERVIZIO, negozio_attivo_id, opera_per_negozio
 from users.permissions import IsAdminOrHOEHS, IsAdminOrHOOrArea, CanManageUsers, IsAdminOrHOOrAreaEHS
 
 GIORNI_BLOCCO = 12
@@ -89,7 +89,7 @@ class IscrizioneListCreateView(generics.ListCreateAPIView):
         if opera_per_negozio(user) and target_user.store_id != negozio_attivo_id(user):
             self.permission_denied(self.request, message='Puoi iscrivere solo collaboratori del tuo store.')
         # Gli account di servizio (negozio, fornitore) non sono persone da formare.
-        if target_user.livello_accesso in ('store', 'fornitore'):
+        if target_user.livello_accesso in LIVELLI_ACCOUNT_SERVIZIO:
             raise ValidationError({'detail': 'Questo account non può essere iscritto a una formazione.'})
         evento = serializer.validated_data['evento']
         if sola_visione_iscrizioni(user):

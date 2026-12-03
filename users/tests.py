@@ -658,3 +658,23 @@ class PeopleCultureTest(TestCase):
         r = pc_roma.post('/api/richieste-eliminazione/', {'target_user': self.persona_roma.id}, format='json')
         self.assertEqual(r.status_code, 201, r.content)
         self.assertEqual((r.data['richiedente_profilo'], r.data['richiedente_store']), ('People&Culture', 'Roma'))
+
+    def test_account_di_servizio_e_creazione_per_negozio(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from ehs.services import persone_monitorate
+        self._rendi_pc()
+        # Come lo Store, il People&Culture non è una persona da formare.
+        self.assertNotIn(self.pc, persone_monitorate(self.torino))
+        self.assertIn(self.persona_torino, persone_monitorate(self.torino))
+        Store.objects.filter(pk=self.roma.pk).update(codice_store='270')
+        Store.objects.filter(pk=self.milano.pk).update(codice_store='271')
+        call_command('crea_profili_people_culture', stdout=StringIO())
+        self.assertFalse(User.objects.filter(email='sm270@primark.it').exists())  # solo prova
+        call_command('crea_profili_people_culture', '--applica', stdout=StringIO())
+        sm = User.objects.get(email='sm270@primark.it')
+        self.assertEqual((sm.livello_accesso, sm.store, list(sm.negozi_gestiti.all())), ('pc', self.roma, [self.roma]))
+        self.assertFalse(sm.has_usable_password())
+        self.assertTrue(User.objects.filter(email='sm271@primark.it', negozi_gestiti=self.milano).exists())
+        call_command('crea_profili_people_culture', '--applica', stdout=StringIO())
+        self.assertEqual(User.objects.filter(email__startswith='sm27').count(), 2)  # non duplica

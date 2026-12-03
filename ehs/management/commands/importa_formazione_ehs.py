@@ -12,6 +12,7 @@ from django.db import transaction
 from ehs.models import EHSCorso, EHSFormazione, EHSMansione
 from ehs.services import RUOLI_ESCLUSI_OBBLIGHI
 from stores.models import Store
+from users.negozio import LIVELLI_ACCOUNT_SERVIZIO
 
 User = get_user_model()
 
@@ -230,7 +231,7 @@ class Command(BaseCommand):
             for codice, base in corsi.items()
         }
         self.mansioni = {m.nome: m for m in EHSMansione.objects.all()}
-        self.utenti = list(User.objects.filter(is_active=True).exclude(livello_accesso__in=('store', 'fornitore'))
+        self.utenti = list(User.objects.filter(is_active=True).exclude(livello_accesso__in=LIVELLI_ACCOUNT_SERVIZIO)
                            .exclude(ruolo__nome__in=RUOLI_ESCLUSI_OBBLIGHI).select_related('store', 'ruolo'))
         self.per_nome = collections.defaultdict(list)
         self.per_cognome = collections.defaultdict(list)

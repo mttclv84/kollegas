@@ -7,7 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from users.negozio import negozio_attivo_id, opera_per_negozio
+from users.negozio import LIVELLI_ACCOUNT_SERVIZIO, negozio_attivo_id, opera_per_negozio
 from users.permissions import IsAdminOrHOOrArea, IsAdminOrHOOrAreaEHS
 
 from .models import Area, Store
@@ -56,9 +56,9 @@ def nome_breve(nome):
 
 def utenti_target(programma, **filtri):
     from users.models import User
-    # I profili di accesso Store (anche quelli personali dei P&C) non sono persone da formare.
+    # Gli account di servizio (Store, People&Culture, fornitori) non sono persone da formare.
     return list(User.objects.filter(is_active=True, ruolo__nome__in=programma['ruoli'], **filtri)
-                .exclude(livello_accesso__in=('store', 'fornitore')).select_related('ruolo', 'store').order_by('ruolo__nome', 'cognome', 'nome'))
+                .exclude(livello_accesso__in=LIVELLI_ACCOUNT_SERVIZIO).select_related('ruolo', 'store').order_by('ruolo__nome', 'cognome', 'nome'))
 
 
 def _trova_attivita(nomi):

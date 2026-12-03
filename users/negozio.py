@@ -7,6 +7,9 @@ primo in ordine alfabetico). Per tutto il resto il P&C fa esattamente ciò che f
 """
 
 PROFILI_NEGOZIO = ('store', 'pc')
+# Account di servizio, non persone: esclusi da percentuali, Panel EHS, Mapping e iscrizioni.
+# Il People&Culture è un account di negozio (sm<codice>@primark.it), come lo Store.
+LIVELLI_ACCOUNT_SERVIZIO = ('store', 'fornitore', 'pc')
 HEADER_NEGOZIO = 'HTTP_X_NEGOZIO'
 
 

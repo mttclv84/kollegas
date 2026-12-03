@@ -5,6 +5,7 @@ from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 from .models import Store, StoreCluster, Area
 from .serializers import StoreSerializer, StoreListSerializer, StoreClusterSerializer, AreaSerializer
+from users.negozio import LIVELLI_ACCOUNT_SERVIZIO
 from users.permissions import IsAdmin, IsAdminOrHO, IsAdminOrHOEHS, IsAdminOrHOOrAreaEHS
 
 
@@ -113,7 +114,7 @@ class MappingView(APIView):
         # Solo le persone del negozio: i profili di accesso (Store, fornitori) non fanno parte del Mapping.
         users = User.objects.filter(
             store=store, is_active=True
-        ).exclude(livello_accesso__in=('store', 'fornitore')).select_related('ruolo').order_by('ruolo__nome', 'cognome')
+        ).exclude(livello_accesso__in=LIVELLI_ACCOUNT_SERVIZIO).select_related('ruolo').order_by('ruolo__nome', 'cognome')
 
         from users.serializers import UserListSerializer
         users_data = UserListSerializer(users, many=True).data

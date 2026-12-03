@@ -42,7 +42,7 @@ DA_DISATTIVARE = {'551'}                          # Vollero Salvatore
 # Livello numerico del vecchio portale. 50 = account negozio (gestito dagli Store), 30 = account di prova
 LIVELLO_MAP = {100: 'base', 60: 'area', 40: 'ho', 41: 'ho', 42: 'ho'}
 LIVELLI_NON_IMPORTATI = {50, 30}
-LIVELLI_INTOCCABILI = ('admin', 'admin_ehs', 'fornitore', 'store')
+LIVELLI_INTOCCABILI = ('admin', 'admin_ehs', 'fornitore', 'store', 'pc')
 
 RUOLO_MAP = {
     'area manager retail':          'Area Manager Retail',
@@ -186,8 +186,7 @@ class Command(BaseCommand):
             if (u.cognome, u.nome) != (cognome, nome):
                 modifiche.append(f'nome {u.cognome} {u.nome} -> {cognome} {nome}')
                 u.cognome, u.nome = cognome, nome
-            # Il livello People&Culture lo assegna l'Admin: l'anagrafica non lo riporta a Base.
-            if u.livello_accesso not in LIVELLI_INTOCCABILI + ('pc',) and u.livello_accesso != livello:
+            if u.livello_accesso not in LIVELLI_INTOCCABILI and u.livello_accesso != livello:
                 modifiche.append(f'livello {u.livello_accesso} -> {livello}')
                 u.livello_accesso = livello
             if store and u.store_id != store.id:
@@ -247,7 +246,7 @@ class Command(BaseCommand):
         attivita = {norm(a.nome): a for a in AttivitaCatalogo.objects.all()}
         host_storico, _ = Host.objects.get_or_create(descrizione='Dato Storico', defaults={'posizione': 'interno'})
         utenti = collections.defaultdict(dict)
-        for u in User.objects.filter(is_active=True).exclude(livello_accesso='store'):
+        for u in User.objects.filter(is_active=True).exclude(livello_accesso__in=('store', 'pc')):
             utenti[norm(f'{u.cognome} {u.nome}')][u.id] = u
             utenti[norm(f'{u.nome} {u.cognome}')][u.id] = u
         nota = f'Importato da storico (agg. {datetime.date.today():%d/%m/%Y})'

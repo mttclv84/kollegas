@@ -7,7 +7,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from users.negozio import negozio_attivo, negozio_attivo_id, opera_per_negozio
+from users.negozio import LIVELLI_ACCOUNT_SERVIZIO, negozio_attivo, negozio_attivo_id, opera_per_negozio
 
 from .models import EHSSessioneLog
 
@@ -1316,7 +1316,7 @@ def persone_monitorate(negozio):
 
     return (get_user_model().objects
             .filter(store=negozio, is_active=True)
-            .exclude(livello_accesso__in=('store', 'fornitore'))
+            .exclude(livello_accesso__in=LIVELLI_ACCOUNT_SERVIZIO)
             .exclude(ruolo__nome__in=RUOLI_ESCLUSI_OBBLIGHI)
             .select_related('ruolo')
             .prefetch_related('ehs_mansioni')
@@ -1345,7 +1345,7 @@ def _persone_monitorate_tutte():
 
     return (get_user_model().objects
             .filter(is_active=True, store__isnull=False)
-            .exclude(livello_accesso__in=('store', 'fornitore'))
+            .exclude(livello_accesso__in=LIVELLI_ACCOUNT_SERVIZIO)
             .exclude(ruolo__nome__in=RUOLI_ESCLUSI_OBBLIGHI)
             .select_related('ruolo', 'store')
             .prefetch_related('ehs_mansioni'))
