@@ -22,6 +22,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--applica', action='store_true')
         parser.add_argument('--scadenza', help='Ultimo giorno valido della password comune (AAAA-MM-GG).')
+        parser.add_argument('--escludi', nargs='*', default=[], help='Codici negozio da saltare (es. 979).')
 
     def handle(self, *args, **options):
         comune = settings.KOLLEGAS_PASSWORD_COMUNE
@@ -32,9 +33,11 @@ class Command(BaseCommand):
             except ValueError:
                 raise CommandError('Scadenza non valida: usa il formato AAAA-MM-GG.')
 
+        escludi = set(options['escludi'])
         negozi = [s for s in Store.objects.filter(is_active=True).order_by('codice_store')
-                  if s.codice_store.strip().isdigit()]
-        senza_codice = Store.objects.filter(is_active=True).exclude(pk__in=[s.pk for s in negozi])
+                  if s.codice_store.strip().isdigit() and s.codice_store.strip() not in escludi]
+        senza_codice = [s for s in Store.objects.filter(is_active=True).exclude(pk__in=[s.pk for s in negozi])
+                        if s.codice_store.strip() not in escludi]
         creati, esistenti = [], []
         with transaction.atomic():
             for negozio in negozi:
