@@ -221,7 +221,7 @@ class NotificaEventoView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        if request.user.livello_accesso not in ('store', 'ho', 'admin', 'admin_ehs'):
+        if request.user.livello_accesso not in ('store', 'pc', 'ho', 'admin', 'admin_ehs'):
             return Response([])
         qs = NotificaEvento.objects.exclude(letta_da=request.user).filter(
             created_at__gt=request.user.created_at

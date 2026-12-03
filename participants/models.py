@@ -42,6 +42,12 @@ class RichiestaCancellazione(models.Model):
     richiedente = models.ForeignKey(
         'users.User', on_delete=models.CASCADE, related_name='richieste_inviate'
     )
+    # Negozio a cui appartiene la richiesta (quello dell'iscritto): lo Store e il
+    # People&Culture di quel negozio la vedono e ricevono l'esito.
+    negozio = models.ForeignKey(
+        'stores.Store', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='richieste_cancellazione'
+    )
     motivazione = models.TextField()
     stato = models.CharField(max_length=15, choices=STATO_CHOICES, default='pending')
     created_at = models.DateTimeField(auto_now_add=True)

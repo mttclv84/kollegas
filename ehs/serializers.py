@@ -3,6 +3,7 @@ from django.db import transaction
 from rest_framework import serializers
 
 from events.models import Evento
+from users.negozio import etichetta_profilo
 
 from .models import (
     EHSCorso, EHSFormazione, EHSMansione, EHSObbligo, EHSOffertaCorso, EHSPartecipante, EHSSessione,
@@ -237,6 +238,7 @@ class EHSSessioneListSerializer(serializers.ModelSerializer):
 
 class EHSSessioneDetailSerializer(EHSSessioneListSerializer):
     creata_da_nome = serializers.CharField(source='creata_da.nome_completo', read_only=True)
+    creata_da_profilo = serializers.SerializerMethodField()
     partecipanti = EHSPartecipanteSerializer(many=True, read_only=True)
     documenti = EHSSessioneDocumentoSerializer(many=True, read_only=True)
     log = EHSSessioneLogSerializer(many=True, read_only=True)
@@ -245,12 +247,15 @@ class EHSSessioneDetailSerializer(EHSSessioneListSerializer):
 
     class Meta(EHSSessioneListSerializer.Meta):
         fields = EHSSessioneListSerializer.Meta.fields + [
-            'creata_da', 'creata_da_nome',
+            'creata_da', 'creata_da_nome', 'creata_da_profilo',
             'docente_telefono', 'contatto_negozio_telefono',
             'registro_file', 'link_online', 'motivazione_eccezione',
             'calendario_evento', 'chiusa_da', 'note',
             'partecipanti', 'documenti', 'log', 'cancellazione_consentita', 'chiusura_consentita',
         ]
+
+    def get_creata_da_profilo(self, obj):
+        return etichetta_profilo(obj.creata_da)
 
     def get_cancellazione_consentita(self, obj):
         """Regola dei 7 giorni valutata per l'utente corrente (passato nel context)."""

@@ -7,6 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from users.negozio import negozio_attivo_id, opera_per_negozio
 from users.permissions import IsAdminOrHOOrArea, IsAdminOrHOOrAreaEHS
 
 from .models import Area, Store
@@ -142,7 +143,7 @@ class CompletamentoZoomView(APIView):
     def get(self, request, store_id):
         from participants.models import Iscrizione
         info, programma = programma_richiesto(request)
-        if request.user.livello_accesso == 'store' and request.user.store_id != store_id:
+        if opera_per_negozio(request.user) and negozio_attivo_id(request.user) != store_id:
             return Response({'detail': 'Non autorizzato.'}, status=403)
         store = get_object_or_404(Store, pk=store_id, is_active=True)
         utenti = utenti_target(programma, store=store)

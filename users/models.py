@@ -47,6 +47,7 @@ class User(AbstractBaseUser, PermissionsMixin):
         ('store', 'Store'),
         ('base', 'Base'),
         ('fornitore', 'Fornitore EHS'),
+        ('pc', 'People&Culture'),
     ]
 
     SESSO_CHOICES = [
@@ -75,6 +76,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     # la visibilità è ristretta ai soli negozi qui elencati.
     negozi_abilitati = models.ManyToManyField(
         'stores.Store', blank=True, related_name='fornitori_ehs_abilitati'
+    )
+    # Profilo People&Culture: i negozi su cui lavora come uno Store (ne sceglie uno alla volta).
+    negozi_gestiti = models.ManyToManyField(
+        'stores.Store', blank=True, related_name='people_culture'
     )
     telefono = models.CharField(max_length=30, blank=True)
     indirizzo = models.CharField(max_length=300, blank=True)

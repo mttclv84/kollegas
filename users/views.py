@@ -26,6 +26,7 @@ from .serializers import (
     AuditLogSerializer, RichiestaCreazionoProfiloSerializer,
     RichiestaEliminazioneProfiloSerializer, RichiestaResetPasswordSerializer, dati_utente_login,
 )
+from .negozio import negozio_attivo, negozio_attivo_id, opera_per_negozio
 from .permissions import IsAdmin, IsAdminOrHO, IsAdminOrHOOrArea, CanManageUsers, IsAdminEHS, IsAdminOrHOEHS, IsAdminOrHOOrAreaEHS
 
 
@@ -171,8 +172,10 @@ class MeView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        serializer = UserDetailSerializer(request.user)
-        return Response(serializer.data)
+        data = dict(UserDetailSerializer(request.user).data)
+        # People&Culture: elenco aggiornato dei negozi tra cui scegliere (id e nome).
+        data['negozi_elenco'] = dati_utente_login(request.user)['negozi_gestiti']
+        return Response(data)
 
     # Nessuna modifica del proprio profilo da qui: workplace, livello, email e stato li
     # gestiscono Admin/HO/Store da Gestione Account, la password /auth/cambia-password/.
@@ -190,8 +193,8 @@ class UserListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         user = self.request.user
         qs = User.objects.select_related('store', 'ruolo').filter(is_active=True)
-        if user.livello_accesso == 'store':
-            qs = qs.filter(store=user.store)
+        if opera_per_negozio(user):
+            qs = qs.filter(store_id=negozio_attivo_id(user))
         store_id = self.request.query_params.get('store')
         if store_id:
             qs = qs.filter(store_id=store_id)
@@ -220,8 +223,8 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
         user = self.request.user
         if user.livello_accesso in ('admin', 'ho'):
             return User.objects.select_related('store', 'ruolo').all()
-        if user.livello_accesso == 'store':
-            return User.objects.filter(store=user.store)
+        if opera_per_negozio(user):
+            return User.objects.filter(store_id=negozio_attivo_id(user))
         return User.objects.none()
 
     def _verifica_profilo_protetto(self, target):
@@ -236,7 +239,7 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
         nuovo_livello = serializer.validated_data.get('livello_accesso')
         if nuovo_livello and livello_chi_modifica == 'ho' and nuovo_livello not in LIVELLI_GESTITI_DA_HO:
             raise ValidationError({'livello_accesso': 'HO può assegnare solo il livello Base.'})
-        if nuovo_livello and livello_chi_modifica == 'store' and nuovo_livello != serializer.instance.livello_accesso:
+        if nuovo_livello and opera_per_negozio(self.request.user) and nuovo_livello != serializer.instance.livello_accesso:
             raise ValidationError({'livello_accesso': 'Lo Store non può cambiare il livello di accesso.'})
         if 'store' in serializer.validated_data and not serializer.validated_data.get('store'):
             raise ValidationError({'store': 'Il workplace è obbligatorio.'})
@@ -324,13 +327,14 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
                 created_by=self.request.user,
             )
             # Notify destination store when a store user moves someone to another store
-            if self.request.user.livello_accesso == 'store' and new_store and new_store != self.request.user.store:
+            negozio_chi_modifica = negozio_attivo(self.request.user)
+            if opera_per_negozio(self.request.user) and new_store and new_store != negozio_chi_modifica:
                 NotificaTrasferimento.objects.create(
                     utente_trasferito=instance,
-                    store_origine=self.request.user.store,
+                    store_origine=negozio_chi_modifica,
                     store_destinazione=new_store,
                     snap_nome_utente=f'{instance.cognome} {instance.nome}',
-                    snap_nome_store_origine=old_store_nome or (self.request.user.store.nome if self.request.user.store else ''),
+                    snap_nome_store_origine=old_store_nome or (negozio_chi_modifica.nome if negozio_chi_modifica else ''),
                 )
 
     def destroy(self, request, *args, **kwargs):
@@ -754,7 +758,7 @@ class RichiestaCreazionoProfiloListCreateView(generics.ListCreateAPIView):
             return RichiestaCreazioneProfilo.objects.select_related(
                 'richiedente', 'richiedente__store', 'store', 'ruolo', 'processed_by'
             ).filter(visto_ho=False)
-        if user.livello_accesso == 'store':
+        if opera_per_negozio(user):
             return RichiestaCreazioneProfilo.objects.select_related(
                 'richiedente', 'richiedente__store', 'store', 'ruolo', 'processed_by'
             ).filter(richiedente=user, visto_store=False)
@@ -762,7 +766,7 @@ class RichiestaCreazionoProfiloListCreateView(generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         from rest_framework.exceptions import PermissionDenied, ValidationError
-        if self.request.user.livello_accesso != 'store':
+        if not opera_per_negozio(self.request.user):
             raise PermissionDenied('Solo gli utenti Store possono inviare richieste di creazione profilo.')
         if serializer.validated_data.get('livello_accesso', 'base') != 'base':
             raise ValidationError({'livello_accesso': 'Gli store possono richiedere solo profili Base.'})
@@ -794,7 +798,7 @@ class RichiestaCreazionoProfiloDetailView(APIView):
             if livello in ('admin', 'ho'):
                 richiesta.visto_ho = True
                 richiesta.save(update_fields=['visto_ho'])
-            elif livello == 'store' and richiesta.richiedente == request.user:
+            elif opera_per_negozio(request.user) and richiesta.richiedente == request.user:
                 richiesta.visto_store = True
                 richiesta.save(update_fields=['visto_store'])
             else:
@@ -851,7 +855,7 @@ class RichiestaEliminazioneProfiloListCreateView(generics.ListCreateAPIView):
             return RichiestaEliminazioneProfilo.objects.select_related(
                 'target_user', 'richiedente', 'richiedente__store', 'processed_by'
             ).filter(visto_ho=False)
-        if user.livello_accesso == 'store':
+        if opera_per_negozio(user):
             return RichiestaEliminazioneProfilo.objects.select_related(
                 'target_user', 'richiedente', 'richiedente__store', 'processed_by'
             ).filter(richiedente=user, visto_store=False)
@@ -859,9 +863,11 @@ class RichiestaEliminazioneProfiloListCreateView(generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         from rest_framework.exceptions import PermissionDenied
-        if self.request.user.livello_accesso != 'store':
+        if not opera_per_negozio(self.request.user):
             raise PermissionDenied('Solo gli utenti Store possono inviare richieste di eliminazione profilo.')
         target = serializer.validated_data['target_user']
+        if target.store_id != negozio_attivo_id(self.request.user):
+            raise PermissionDenied('Puoi chiedere di eliminare solo i profili del tuo negozio.')
         serializer.save(
             richiedente=self.request.user,
             snap_nome=f'{target.cognome} {target.nome}',
@@ -887,7 +893,7 @@ class RichiestaEliminazioneProfiloDetailView(APIView):
             if livello in ('admin', 'ho'):
                 richiesta.visto_ho = True
                 richiesta.save(update_fields=['visto_ho'])
-            elif livello == 'store' and richiesta.richiedente == request.user:
+            elif opera_per_negozio(request.user) and richiesta.richiedente == request.user:
                 richiesta.visto_store = True
                 richiesta.save(update_fields=['visto_store'])
             else:
@@ -941,10 +947,11 @@ class NotificaTrasferimentoView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        if request.user.livello_accesso != 'store' or not request.user.store:
+        negozio = negozio_attivo(request.user)
+        if not negozio:
             return Response([])
         qs = NotificaTrasferimento.objects.filter(
-            store_destinazione=request.user.store,
+            store_destinazione=negozio,
             letta=False,
             created_at__gt=request.user.created_at,
         ).order_by('created_at')
@@ -959,10 +966,11 @@ class NotificaTrasferimentoView(APIView):
         return Response(data)
 
     def patch(self, request, pk):
-        if request.user.livello_accesso != 'store' or not request.user.store:
+        negozio = negozio_attivo(request.user)
+        if not negozio:
             return Response({'detail': 'Non autorizzato.'}, status=403)
         try:
-            n = NotificaTrasferimento.objects.get(pk=pk, store_destinazione=request.user.store)
+            n = NotificaTrasferimento.objects.get(pk=pk, store_destinazione=negozio)
         except NotificaTrasferimento.DoesNotExist:
             return Response({'detail': 'Non trovata.'}, status=404)
         n.letta = True
@@ -978,10 +986,10 @@ class UserDocListCreateView(APIView):
         u = request.user
         if u.livello_accesso in ('admin', 'ho'):
             return True
-        if u.livello_accesso == 'store':
+        if opera_per_negozio(u):
             try:
                 target = User.objects.get(pk=target_user_id)
-                return target.store_id == u.store_id
+                return target.store_id is not None and target.store_id == negozio_attivo_id(u)
             except User.DoesNotExist:
                 pass
         return False
@@ -997,7 +1005,7 @@ class UserDocListCreateView(APIView):
 
     def post(self, request, user_id):
         u = request.user
-        if u.livello_accesso not in ('store', 'admin', 'ho'):
+        if u.livello_accesso not in ('admin', 'ho') and not opera_per_negozio(u):
             return Response({'detail': 'Non autorizzato.'}, status=403)
         if not self._can_access(request, user_id):
             return Response({'detail': 'Non autorizzato.'}, status=403)
@@ -1028,8 +1036,8 @@ class UserDocDetailView(APIView):
         u = request.user
         if u.livello_accesso in ('admin', 'ho'):
             return True
-        if u.livello_accesso == 'store':
-            return doc.user.store_id == u.store_id
+        if opera_per_negozio(u):
+            return doc.user.store_id is not None and doc.user.store_id == negozio_attivo_id(u)
         return False
 
     def get(self, request, pk):

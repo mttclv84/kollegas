@@ -1,4 +1,6 @@
 from rest_framework import serializers
+from users.negozio import etichetta_profilo
+
 from .models import Iscrizione, RichiestaCancellazione
 
 
@@ -57,7 +59,8 @@ class IscrizioneSerializer(serializers.ModelSerializer):
 
 class RichiestaCancellazioneSerializer(serializers.ModelSerializer):
     richiedente_nome = serializers.CharField(source='richiedente.nome_completo', read_only=True)
-    richiedente_store = serializers.CharField(source='richiedente.store.nome', read_only=True)
+    richiedente_store = serializers.SerializerMethodField()
+    richiedente_profilo = serializers.SerializerMethodField()
     processed_by_nome = serializers.CharField(source='processed_by.nome_completo', read_only=True)
     partecipante_nome = serializers.SerializerMethodField()
     attivita_nome = serializers.SerializerMethodField()
@@ -67,7 +70,7 @@ class RichiestaCancellazioneSerializer(serializers.ModelSerializer):
     class Meta:
         model = RichiestaCancellazione
         fields = [
-            'id', 'iscrizione', 'richiedente', 'richiedente_nome', 'richiedente_store',
+            'id', 'iscrizione', 'richiedente', 'richiedente_nome', 'richiedente_store', 'richiedente_profilo',
             'motivazione', 'stato', 'created_at',
             'processed_by', 'processed_by_nome', 'processed_at',
             'notifica_letta',
@@ -79,6 +82,14 @@ class RichiestaCancellazioneSerializer(serializers.ModelSerializer):
             'notifica_letta', 'snap_attivita_nome', 'snap_evento_data',
             'snap_partecipante_nome', 'snap_store_nome',
         ]
+
+    # Per il People&Culture conta il negozio per cui ha chiesto, non quello in cui lavora.
+    def get_richiedente_store(self, obj):
+        negozio = obj.negozio if obj.richiedente.livello_accesso == 'pc' else obj.richiedente.store
+        return negozio.nome if negozio else None
+
+    def get_richiedente_profilo(self, obj):
+        return etichetta_profilo(obj.richiedente)
 
     def get_partecipante_nome(self, obj):
         if obj.iscrizione_id:

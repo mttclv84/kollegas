@@ -568,3 +568,93 @@ def APIClient_ho():
     c = APIClient()
     c.force_authenticate(User.objects.create_user(email='ho9@x.it', password='x', cognome='H', nome='O', livello_accesso='ho'))
     return c
+
+
+class PeopleCultureTest(TestCase):
+    """Il People&Culture lavora come lo Store sul negozio scelto (header X-Negozio),
+    solo tra quelli che l'Admin gli ha assegnato; le sue richieste lo dichiarano."""
+
+    def setUp(self):
+        self.roma = Store.objects.create(nome='Roma', comune='Roma', provincia='RM', email_store='rm@x.it')
+        self.milano = Store.objects.create(nome='Milano', comune='Milano', provincia='MI', email_store='mi@x.it')
+        self.torino = Store.objects.create(nome='Torino', comune='Torino', provincia='TO', email_store='to@x.it')
+        self.admin = User.objects.create_user(email='a@x.it', password='x', cognome='A', nome='A', livello_accesso='admin')
+        self.store_roma = User.objects.create_user(email='sr@x.it', password='x', cognome='Store', nome='Roma',
+                                                   livello_accesso='store', store=self.roma)
+        self.pc = User.objects.create_user(email='pc@x.it', password='x', cognome='Bianchi', nome='Paola',
+                                           store=self.torino)
+        self.persona_roma = User.objects.create_user(email='pr@x.it', password='x', cognome='Verdi', nome='Rita',
+                                                     store=self.roma)
+        self.persona_milano = User.objects.create_user(email='pm@x.it', password='x', cognome='Neri', nome='Mario',
+                                                       store=self.milano)
+        self.persona_torino = User.objects.create_user(email='pt@x.it', password='x', cognome='Gialli', nome='Tino',
+                                                       store=self.torino)
+
+    def _client(self, user, negozio=None):
+        from rest_framework_simplejwt.tokens import RefreshToken
+        c = APIClient()
+        extra = {'HTTP_X_NEGOZIO': str(negozio.id)} if negozio else {}
+        c.credentials(HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(user).access_token}', **extra)
+        return c
+
+    def _rendi_pc(self):
+        admin = APIClient()
+        admin.force_authenticate(self.admin)
+        r = admin.patch(f'/api/users/{self.pc.id}/', {'livello_accesso': 'pc',
+                                                      'negozi_gestiti': [self.roma.id, self.milano.id]}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.pc.refresh_from_db()
+
+    def test_solo_admin_assegna_i_negozi(self):
+        store = APIClient()
+        store.force_authenticate(self.store_roma)
+        r = store.patch(f'/api/users/{self.persona_roma.id}/', {'negozi_gestiti': [self.milano.id]}, format='json')
+        self.assertEqual(r.status_code, 403)
+        self._rendi_pc()
+        self.assertEqual(self.pc.livello_accesso, 'pc')
+        self.assertEqual(set(self.pc.negozi_gestiti.all()), {self.roma, self.milano})
+        me = self._client(self.pc).get('/api/me/').json()
+        self.assertEqual([n['nome'] for n in me['negozi_elenco']], ['Milano', 'Roma'])
+
+    def test_lavora_sul_negozio_scelto_e_solo_sui_suoi(self):
+        self._rendi_pc()
+
+        def persone(negozio):
+            return {u['cognome'] for u in self._client(self.pc, negozio).get('/api/users/').json()}
+
+        self.assertIn('Verdi', persone(self.roma))
+        self.assertNotIn('Neri', persone(self.roma))
+        self.assertIn('Neri', persone(self.milano))
+        # Un negozio non suo non si apre: resta sul primo dei suoi (Milano, in ordine alfabetico).
+        torino = persone(self.torino)
+        self.assertNotIn('Gialli', torino)
+        self.assertIn('Neri', torino)
+        # Non modifica persone di un negozio diverso da quello scelto.
+        r = self._client(self.pc, self.roma).patch(f'/api/users/{self.persona_milano.id}/',
+                                                   {'commento_mapping': 'x'}, format='json')
+        self.assertEqual(r.status_code, 404)
+
+    def test_richieste_dichiarano_il_people_culture(self):
+        from participants.models import Iscrizione
+        self._rendi_pc()
+        evento = Evento.objects.create(
+            data=date.today() + timedelta(days=5), ora_inizio=time(9), ora_fine=time(13),
+            attivita=AttivitaCatalogo.objects.create(nome='Corso vendita', tipologia='ld'),
+            host=Host.objects.create(descrizione='Trainer', posizione='interno'))
+        isc = Iscrizione.objects.create(evento=evento, user=self.persona_roma, stato='iscritto')
+        pc_roma = self._client(self.pc, self.roma)
+        r = pc_roma.post('/api/richieste-cancellazione/', {'iscrizione': isc.id, 'motivazione': 'malattia'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual((r.data['richiedente_profilo'], r.data['richiedente_store']), ('People&Culture', 'Roma'))
+        # La vede lo Store di Roma e il P&C su Roma, non il P&C su Milano.
+        store = APIClient()
+        store.force_authenticate(self.store_roma)
+        self.assertEqual(len(store.get('/api/richieste-cancellazione/').json()), 1)
+        self.assertEqual(len(pc_roma.get('/api/richieste-cancellazione/').json()), 1)
+        self.assertEqual(len(self._client(self.pc, self.milano).get('/api/richieste-cancellazione/').json()), 0)
+        # Eliminazione profilo: solo persone del negozio scelto.
+        r = pc_roma.post('/api/richieste-eliminazione/', {'target_user': self.persona_milano.id}, format='json')
+        self.assertEqual(r.status_code, 403)
+        r = pc_roma.post('/api/richieste-eliminazione/', {'target_user': self.persona_roma.id}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual((r.data['richiedente_profilo'], r.data['richiedente_store']), ('People&Culture', 'Roma'))

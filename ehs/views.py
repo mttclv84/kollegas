@@ -19,6 +19,7 @@ from stores.models import Store
 from django.contrib.auth import get_user_model
 
 from users.models import Role
+from users.negozio import etichetta_profilo, negozio_attivo, negozio_attivo_id, opera_per_negozio
 from users.permissions import IsAdmin, IsAdminEHS, IsAdminOrHOEHS
 
 from . import services
@@ -60,7 +61,7 @@ User = get_user_model()
 # solo STORE/FORNITORE/ADMIN; HO è incluso per coerenza con il resto di Kollegas,
 # dove è trattato quasi ovunque come equivalente ad ADMIN — vedi step 3).
 # 'area' entra solo in lettura: le scritture le blocca SolaVisioneEHSMiddleware.
-RUOLI_EHS = ('store', 'fornitore', 'admin', 'admin_ehs', 'ho', 'area')
+RUOLI_EHS = ('store', 'pc', 'fornitore', 'admin', 'admin_ehs', 'ho', 'area')
 
 
 def _parse_data(value):
@@ -134,11 +135,11 @@ class EHSCorsoFornitoriView(APIView):
 
     def get(self, request, pk):
         user = request.user
-        if user.livello_accesso not in ('store', 'admin', 'admin_ehs', 'ho'):
+        if user.livello_accesso not in ('store', 'pc', 'admin', 'admin_ehs', 'ho'):
             return Response({'detail': 'Non autorizzato.'}, status=403)
         corso = get_object_or_404(EHSCorso, pk=pk)
-        if user.livello_accesso == 'store':
-            negozio = user.store
+        if opera_per_negozio(user):
+            negozio = negozio_attivo(user)
         else:
             negozio_id = request.query_params.get('negozio')
             negozio = Store.objects.filter(pk=negozio_id).first() if negozio_id else None
@@ -188,8 +189,8 @@ class EHSSessioneListCreateView(APIView):
 
     def get_queryset_per_ruolo(self, user):
         qs = EHSSessione.objects.select_related('corso', 'negozio', 'fornitore', 'fornitore_richiesto', 'creata_da').prefetch_related('documenti')
-        if user.livello_accesso == 'store':
-            qs = qs.filter(negozio=user.store)
+        if opera_per_negozio(user):
+            qs = qs.filter(negozio=negozio_attivo(user))
         elif user.livello_accesso == 'fornitore':
             # Ogni fornitore vede ed agisce solo ed esclusivamente sulle proprie sessioni.
             qs = qs.filter(fornitore=user)
@@ -207,7 +208,7 @@ class EHSSessioneListCreateView(APIView):
 
     def post(self, request):
         user = request.user
-        if user.livello_accesso not in ('store', 'admin', 'admin_ehs', 'ho'):
+        if user.livello_accesso not in ('store', 'pc', 'admin', 'admin_ehs', 'ho'):
             return Response({'detail': 'Non autorizzato.'}, status=403)
 
         corso_id = request.data.get('corso')
@@ -224,8 +225,8 @@ class EHSSessioneListCreateView(APIView):
         except EHSCorso.DoesNotExist:
             return Response({'detail': 'Corso non trovato.'}, status=404)
 
-        if user.livello_accesso == 'store':
-            negozio = user.store
+        if opera_per_negozio(user):
+            negozio = negozio_attivo(user)
             if not negozio:
                 return Response({'detail': 'Utente senza negozio associato.'}, status=400)
         else:
@@ -775,10 +776,10 @@ class EHSNotificaScadenzaView(APIView):
         # Popup disattivati (anche quelli già generati e non letti).
         return Response([])
         user = request.user
-        if user.livello_accesso != 'store' or not user.store_id:
+        if negozio_attivo(user) is None:
             return Response([])
         qs = EHSNotificaScadenza.objects.filter(
-            negozio_destinatario=user.store, letta=False
+            negozio_destinatario=negozio_attivo(user), letta=False
         ).select_related(
             'formazione__utente', 'formazione__corso', 'partecipante__utente', 'partecipante__sessione__corso',
         ).order_by('creata_il')
@@ -796,7 +797,7 @@ class EHSNotificaScadenzaView(APIView):
 
     def patch(self, request, pk):
         try:
-            n = EHSNotificaScadenza.objects.get(pk=pk, negozio_destinatario=request.user.store)
+            n = EHSNotificaScadenza.objects.get(pk=pk, negozio_destinatario=negozio_attivo(request.user))
         except EHSNotificaScadenza.DoesNotExist:
             return Response(status=404)
         n.letta = True
@@ -847,10 +848,10 @@ class EHSNotificaSessioneConfermataStoreView(APIView):
         # Popup disattivati (anche quelli già generati e non letti).
         return Response([])
         user = request.user
-        if user.livello_accesso != 'store' or not user.store_id:
+        if negozio_attivo(user) is None:
             return Response([])
         qs = EHSNotificaSessioneConfermataStore.objects.filter(
-            negozio_destinatario=user.store, letta=False
+            negozio_destinatario=negozio_attivo(user), letta=False
         ).select_related('sessione__corso', 'sessione__negozio').order_by('creata_il')
         return Response([
             {
@@ -864,7 +865,7 @@ class EHSNotificaSessioneConfermataStoreView(APIView):
 
     def patch(self, request, pk):
         try:
-            n = EHSNotificaSessioneConfermataStore.objects.get(pk=pk, negozio_destinatario=request.user.store)
+            n = EHSNotificaSessioneConfermataStore.objects.get(pk=pk, negozio_destinatario=negozio_attivo(request.user))
         except EHSNotificaSessioneConfermataStore.DoesNotExist:
             return Response(status=404)
         n.letta = True
@@ -880,10 +881,10 @@ class EHSNotificaDataPropostaView(APIView):
         # Popup disattivati (anche quelli già generati e non letti).
         return Response([])
         user = request.user
-        if user.livello_accesso != 'store' or not user.store_id:
+        if negozio_attivo(user) is None:
             return Response([])
         qs = EHSNotificaDataProposta.objects.filter(
-            negozio_destinatario=user.store, letta=False
+            negozio_destinatario=negozio_attivo(user), letta=False
         ).select_related('sessione__corso', 'sessione__negozio', 'sessione__fornitore').order_by('creata_il')
         return Response([
             {
@@ -901,7 +902,7 @@ class EHSNotificaDataPropostaView(APIView):
 
     def patch(self, request, pk):
         try:
-            n = EHSNotificaDataProposta.objects.get(pk=pk, negozio_destinatario=request.user.store)
+            n = EHSNotificaDataProposta.objects.get(pk=pk, negozio_destinatario=negozio_attivo(request.user))
         except EHSNotificaDataProposta.DoesNotExist:
             return Response(status=404)
         n.letta = True
@@ -954,8 +955,8 @@ class EHSRegistriView(APIView):
         qs = (EHSSessione.objects.filter(stato='COMPLETATA')
               .select_related('corso', 'negozio', 'fornitore')
               .prefetch_related('partecipanti__utente__store', 'documenti'))
-        if user.livello_accesso == 'store':
-            qs = qs.filter(negozio=user.store)
+        if opera_per_negozio(user):
+            qs = qs.filter(negozio=negozio_attivo(user))
         elif user.livello_accesso == 'fornitore':
             qs = qs.filter(fornitore=user)
         elif user.livello_accesso in ('admin', 'admin_ehs', 'ho', 'area'):
@@ -1024,7 +1025,7 @@ class EHSRegistroFileView(APIView):
         user = request.user
         sessione = get_object_or_404(EHSSessione, pk=pk, stato='COMPLETATA')
         autorizzato = user.livello_accesso in ('admin', 'admin_ehs', 'ho', 'area') or (
-            user.livello_accesso == 'store' and sessione.negozio_id == user.store_id
+            opera_per_negozio(user) and sessione.negozio_id == negozio_attivo_id(user)
         ) or (user.livello_accesso == 'fornitore' and sessione.fornitore_id == user.id)
         if not autorizzato:
             return Response(status=404)
@@ -1064,10 +1065,10 @@ class EHSScadenzeView(APIView):
 
     def get(self, request):
         user = request.user
-        if user.livello_accesso == 'store':
-            if not user.store_id:
+        if opera_per_negozio(user):
+            if not negozio_attivo_id(user):
                 return Response([])
-            negozio = user.store
+            negozio = negozio_attivo(user)
         elif user.livello_accesso in ('admin', 'admin_ehs', 'ho'):
             negozio_id = request.query_params.get('negozio')
             negozio = get_object_or_404(Store, pk=negozio_id) if negozio_id else None
@@ -1103,14 +1104,14 @@ class EHSConfigurazioneView(APIView):
 
 # Chi può consultare matrice e registro: Area e Store compresi (lo store solo per il
 # proprio negozio). Le modifiche alla matrice sono riservate ad Admin/EHS Admin.
-RUOLI_LETTURA_OBBLIGHI = ('admin', 'admin_ehs', 'ho', 'area', 'store')
+RUOLI_LETTURA_OBBLIGHI = ('admin', 'admin_ehs', 'ho', 'area', 'store', 'pc')
 
 
 def _negozio_consentito(request, negozio_id):
     """Negozio richiesto se l'utente può vederlo: lo store vede solo il proprio."""
     user = request.user
-    if user.livello_accesso == 'store':
-        return user.store
+    if opera_per_negozio(user):
+        return negozio_attivo(user)
     if user.livello_accesso in RUOLI_LETTURA_OBBLIGHI and negozio_id:
         return Store.objects.filter(pk=negozio_id).first()
     return None
@@ -1175,8 +1176,8 @@ class EHSPersoneView(APIView):
         testo = (request.query_params.get('q') or '').strip()
         if len(testo) >= 2:
             user = request.user
-            if user.livello_accesso == 'store':
-                qs = services.persone_monitorate(user.store) if user.store_id else None
+            if opera_per_negozio(user):
+                qs = services.persone_monitorate(negozio_attivo(user)) if negozio_attivo_id(user) else None
             elif user.livello_accesso in RUOLI_LETTURA_OBBLIGHI:
                 qs = services._persone_monitorate_tutte().order_by('cognome', 'nome')
             else:
@@ -1205,7 +1206,7 @@ class EHSPersonaMansioniView(APIView):
         user = request.user
         persona = get_object_or_404(User, pk=pk)
         consentito = (user.livello_accesso in ('admin', 'admin_ehs')
-                      or (user.livello_accesso == 'store' and user.store_id and persona.store_id == user.store_id))
+                      or (opera_per_negozio(user) and negozio_attivo_id(user) and persona.store_id == negozio_attivo_id(user)))
         if not consentito:
             return Response({'detail': 'Non autorizzato.'}, status=403)
         mansioni = EHSMansione.objects.filter(pk__in=request.data.get('mansioni') or [])
@@ -1290,7 +1291,7 @@ class EHSCercaFormazioniView(APIView):
                 'data': s.data_confermata, 'durata_ore': s.durata_ore, 'modalita': s.modalita,
                 'iscritti': iscritti, 'minimo': services.minimo_partecipanti(s), 'massimo': s.partecipanti_max,
                 'posti_liberi': posti, 'evento_id': s.calendario_evento_id,
-                'mio_negozio': user.livello_accesso == 'store' and s.negozio_id == user.store_id,
+                'mio_negozio': opera_per_negozio(user) and s.negozio_id == negozio_attivo_id(user),
             })
         return Response(risultato)
 
@@ -1304,8 +1305,8 @@ class EHSAvvisoView(APIView):
     def _qs(self, user):
         from django.db.models import Q
         filtro = Q(utente=user)
-        if user.livello_accesso == 'store' and user.store_id:
-            filtro |= Q(negozio_id=user.store_id)
+        if opera_per_negozio(user) and negozio_attivo_id(user):
+            filtro |= Q(negozio_id=negozio_attivo_id(user))
         return EHSAvviso.objects.filter(filtro, letta=False).select_related('sessione__corso', 'sessione__negozio')
 
     def get(self, request):
@@ -1392,6 +1393,7 @@ def _richiesta_inserimento_json(r):
         'corso': r.corso_id, 'corso_nome': r.corso.nome,
         'negozio_nome': r.utente.store.nome if r.utente.store else None,
         'richiedente_nome': r.richiedente.nome_completo if r.richiedente else None,
+        'richiedente_profilo': etichetta_profilo(r.richiedente),
         'processed_by_nome': r.processed_by.nome_completo if r.processed_by else None,
         'created_at': r.created_at,
     }
@@ -1406,8 +1408,8 @@ class EHSRichiesteInserimentoView(APIView):
         user = request.user
         qs = EHSRichiestaInserimento.objects.select_related(
             'utente', 'utente__ruolo', 'utente__store', 'corso', 'richiedente', 'processed_by')
-        if user.livello_accesso == 'store':
-            qs = qs.filter(utente__store_id=user.store_id) if user.store_id else qs.none()
+        if opera_per_negozio(user):
+            qs = qs.filter(utente__store_id=negozio_attivo_id(user)) if negozio_attivo_id(user) else qs.none()
         elif user.livello_accesso not in services.LIVELLI_APPROVA_INSERIMENTO:
             return Response(status=403)
         stato = request.query_params.get('stato')

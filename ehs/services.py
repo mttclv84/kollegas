@@ -7,12 +7,14 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from users.negozio import negozio_attivo, negozio_attivo_id, opera_per_negozio
+
 from .models import EHSSessioneLog
 
 logger = logging.getLogger(__name__)
 
 RUOLI_FORNITORE = ('fornitore', 'admin', 'admin_ehs', 'ho')
-RUOLI_STORE = ('store', 'admin', 'admin_ehs', 'ho')
+RUOLI_STORE = ('store', 'pc', 'admin', 'admin_ehs', 'ho')
 RUOLI_ADMIN = ('admin', 'admin_ehs', 'ho')
 # Solo l'EHS Admin (e l'Admin generale) decide sulle richieste eccezionali.
 RUOLI_APPROVAZIONE_ECCEZIONI = ('admin', 'admin_ehs')
@@ -271,7 +273,7 @@ def assegna_fornitore(sessione, utente, fornitore):
         raise TransizioneNonValida('Il fornitore selezionato non è un utente di livello Fornitore EHS.')
     # Admin/HO possono forzare qualunque fornitore; lo store resta nel proprio perimetro
     # (fuori perimetro deve passare dalla richiesta eccezionale).
-    if utente.livello_accesso == 'store' and not fornitori_idonei(sessione.corso, sessione.negozio).filter(pk=fornitore.pk).exists():
+    if opera_per_negozio(utente) and not fornitori_idonei(sessione.corso, sessione.negozio).filter(pk=fornitore.pk).exists():
         raise TransizioneNonValida('Il fornitore non eroga questo corso per il tuo negozio: usa la richiesta eccezionale.')
 
     with transaction.atomic():
@@ -650,7 +652,7 @@ def rimuovi_partecipante(sessione, partecipante, utente):
     completata = sessione.stato == 'COMPLETATA' and senza_limiti(utente)
     if sessione.stato != 'CONFERMATA' and not completata:
         raise TransizioneNonValida(f'Non è possibile rimuovere partecipanti dallo stato {sessione.stato}.')
-    if utente.livello_accesso == 'store' and utente.store_id not in (sessione.negozio_id, partecipante.utente.store_id):
+    if opera_per_negozio(utente) and negozio_attivo_id(utente) not in (sessione.negozio_id, partecipante.utente.store_id):
         raise TransizioneNonValida('Puoi rimuovere solo partecipanti della tua sessione o del tuo negozio.')
     _verifica_cancellazione(sessione, utente, "l'iscrizione")
 
@@ -668,7 +670,7 @@ def rimuovi_partecipante(sessione, partecipante, utente):
         if utente.livello_accesso == 'fornitore':
             _invia_email(_email_store(sessione), f'Iscrizione cancellata: {_descrizione(sessione)}',
                          f'Il fornitore ha cancellato l\'iscrizione di {nome} alla formazione del {_fmt(sessione.data_confermata)}.')
-        elif utente.livello_accesso == 'store':
+        elif opera_per_negozio(utente):
             _invia_email(_email_fornitore(sessione), f'Iscrizione cancellata: {_descrizione(sessione)}',
                          f'Lo store ha cancellato l\'iscrizione di {nome} alla formazione del {_fmt(sessione.data_confermata)}.')
 
@@ -719,7 +721,7 @@ def annulla_sessione(sessione, utente):
         corpo = f'La formazione {_descrizione(sessione)} è stata annullata da {utente.nome_completo}.'
         if stato_precedente == 'CONFERMATA':
             corpo += f'\nData prevista: {_fmt(sessione.data_confermata)}'
-        if utente.livello_accesso != 'store':
+        if not opera_per_negozio(utente):
             _invia_email(_email_store(sessione), oggetto, corpo)
         if utente.livello_accesso != 'fornitore':
             _invia_email(_email_fornitore(sessione), oggetto, corpo)
@@ -1645,12 +1647,13 @@ def crea_richiesta_inserimento(richiedente, utente_id, corso_id, data, motivazio
 
     from .models import EHSCorso, EHSFormazione, EHSRichiestaInserimento
 
-    if richiedente.livello_accesso != 'store' or not richiedente.store_id:
+    negozio = negozio_attivo(richiedente)
+    if not opera_per_negozio(richiedente) or negozio is None:
         raise TransizioneNonValida('Solo lo store invia richieste di inserimento: Admin ed EHS Admin registrano direttamente.')
     motivazione = (motivazione or '').strip()
     if not (utente_id and corso_id and data and motivazione):
         raise TransizioneNonValida('Formazione, data e motivazione sono obbligatorie.')
-    utente = persone_monitorate(richiedente.store).filter(pk=utente_id).first()
+    utente = persone_monitorate(negozio).filter(pk=utente_id).first()
     if utente is None:
         raise TransizioneNonValida('La persona non è del tuo negozio.')
     corso = EHSCorso.objects.filter(pk=corso_id, attivo=True).first()

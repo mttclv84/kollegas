@@ -5,6 +5,7 @@ from django.db.models import F
 from django.utils import timezone
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied, Throttled
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from .negozio import etichetta_profilo
 from .accesso import MESSAGGIO_TENTATIVI, ha_accesso, messaggio_senza_accesso, password_comune, revoca_sessioni
 from .models import (
     User, Role, PercorsoCrescita, AuditLog, RichiestaCreazioneProfilo, RichiestaEliminazioneProfilo,
@@ -30,6 +31,9 @@ def dati_utente_login(user):
         'sola_lettura': user.sola_lettura,
         'deve_cambiare_password': user.deve_cambiare_password,
         'password_scadenza': user.password_scadenza,
+        # People&Culture: i negozi tra cui scegliere quello su cui lavorare.
+        'negozi_gestiti': ([{'id': s.id, 'nome': s.nome} for s in user.negozi_gestiti.order_by('nome')]
+                           if user.livello_accesso == 'pc' else []),
     }
 
 
@@ -107,6 +111,11 @@ class UserListSerializer(serializers.ModelSerializer):
     ruolo_nome = serializers.CharField(source='ruolo.nome', read_only=True)
     # Data dell'ultimo accesso: la vede solo l'Admin.
     last_login = serializers.SerializerMethodField()
+    # Negozi del People&Culture (letti solo per i P&C: pochi, niente query per gli altri).
+    negozi_gestiti = serializers.SerializerMethodField()
+
+    def get_negozi_gestiti(self, obj):
+        return [s.id for s in obj.negozi_gestiti.all()] if obj.livello_accesso == 'pc' else []
 
     def get_last_login(self, obj):
         request = self.context.get('request')
@@ -120,6 +129,7 @@ class UserListSerializer(serializers.ModelSerializer):
             'id', 'cognome', 'nome', 'email', 'sesso', 'livello_accesso',
             'store', 'store_nome', 'codice_matricola', 'ruolo', 'ruolo_nome',
             'foto', 'commento_mapping', 'long_absence', 'is_active', 'created_at', 'last_login',
+            'negozi_gestiti',
         ]
 
 
@@ -135,17 +145,32 @@ class UserDetailSerializer(serializers.ModelSerializer):
             'store', 'store_nome', 'codice_matricola', 'ruolo', 'ruolo_nome',
             'foto', 'commento_mapping', 'long_absence', 'is_active',
             'created_at', 'updated_at', 'password', 'deve_cambiare_password', 'password_scadenza',
+            'negozi_gestiti',
         ]
         read_only_fields = ['created_at', 'updated_at', 'deve_cambiare_password', 'password_scadenza']
+        extra_kwargs = {'negozi_gestiti': {'required': False}}
+
+    def _solo_admin_negozi(self, validated_data):
+        """I negozi del People&Culture li assegna solo l'Admin."""
+        if 'negozi_gestiti' not in validated_data:
+            return None
+        request = self.context.get('request')
+        if not request or request.user.livello_accesso != 'admin':
+            raise PermissionDenied("Solo l'Admin assegna i negozi del People&Culture.")
+        return validated_data.pop('negozi_gestiti')
 
     def create(self, validated_data):
+        negozi = self._solo_admin_negozi(validated_data)
         password = validated_data.pop('password', None) or password_comune()
         user = User(**validated_data)
         user.imposta_password_temporanea(password)
         user.save()
+        if negozi is not None:
+            user.negozi_gestiti.set(negozi)
         return user
 
     def update(self, instance, validated_data):
+        negozi = self._solo_admin_negozi(validated_data)
         password = validated_data.pop('password', None)
         if password:
             request = self.context.get('request')
@@ -156,6 +181,8 @@ class UserDetailSerializer(serializers.ModelSerializer):
         if password:
             instance.imposta_password_temporanea(password)
         instance.save()
+        if negozi is not None:
+            instance.negozi_gestiti.set(negozi)
         if password:
             revoca_sessioni(instance)
         return instance
@@ -187,14 +214,15 @@ class PercorsoCrescitaSerializer(serializers.ModelSerializer):
 
 class RichiestaCreazionoProfiloSerializer(serializers.ModelSerializer):
     richiedente_nome = serializers.CharField(source='richiedente.nome_completo', read_only=True)
-    richiedente_store = serializers.CharField(source='richiedente.store.nome', read_only=True)
+    richiedente_store = serializers.SerializerMethodField()
+    richiedente_profilo = serializers.SerializerMethodField()
     store_nome = serializers.CharField(source='store.nome', read_only=True)
     ruolo_nome = serializers.CharField(source='ruolo.nome', read_only=True)
 
     class Meta:
         model = RichiestaCreazioneProfilo
         fields = [
-            'id', 'richiedente', 'richiedente_nome', 'richiedente_store',
+            'id', 'richiedente', 'richiedente_nome', 'richiedente_store', 'richiedente_profilo',
             'cognome', 'nome', 'email', 'sesso', 'livello_accesso',
             'store', 'store_nome', 'codice_matricola', 'ruolo', 'ruolo_nome',
             'commento_mapping', 'stato', 'visto_ho', 'visto_store',
@@ -202,20 +230,36 @@ class RichiestaCreazionoProfiloSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['richiedente', 'stato', 'processed_by', 'processed_at', 'created_at']
 
+    # Per il People&Culture conta il negozio per cui ha chiesto, non quello in cui lavora.
+    def get_richiedente_store(self, obj):
+        negozio = obj.store if obj.richiedente.livello_accesso == 'pc' else obj.richiedente.store
+        return negozio.nome if negozio else None
+
+    def get_richiedente_profilo(self, obj):
+        return etichetta_profilo(obj.richiedente)
+
 
 class RichiestaEliminazioneProfiloSerializer(serializers.ModelSerializer):
     richiedente_nome = serializers.CharField(source='richiedente.nome_completo', read_only=True)
-    richiedente_store = serializers.CharField(source='richiedente.store.nome', read_only=True)
+    richiedente_store = serializers.SerializerMethodField()
+    richiedente_profilo = serializers.SerializerMethodField()
     target_livello = serializers.CharField(source='target_user.livello_accesso', read_only=True, default='')
 
     class Meta:
         model = RichiestaEliminazioneProfilo
         fields = [
             'id', 'target_user', 'target_livello', 'richiedente', 'richiedente_nome', 'richiedente_store',
-            'snap_nome', 'stato', 'visto_ho', 'visto_store',
+            'richiedente_profilo', 'snap_nome', 'stato', 'visto_ho', 'visto_store',
             'processed_by', 'processed_at', 'created_at',
         ]
         read_only_fields = ['richiedente', 'snap_nome', 'stato', 'processed_by', 'processed_at', 'created_at']
+
+    def get_richiedente_store(self, obj):
+        negozio = obj.target_user.store if obj.richiedente.livello_accesso == 'pc' else obj.richiedente.store
+        return negozio.nome if negozio else None
+
+    def get_richiedente_profilo(self, obj):
+        return etichetta_profilo(obj.richiedente)
 
 
 class AuditLogSerializer(serializers.ModelSerializer):

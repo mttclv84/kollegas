@@ -66,6 +66,9 @@ class AccessoJWTAuthentication(JWTAuthentication):
         esito = super().authenticate(request)
         if esito and esito[0].deve_cambiare_password and not self._consentito(request):
             raise PermissionDenied({'detail': MESSAGGIO_CAMBIO_PASSWORD, 'codice': CODICE_CAMBIO_PASSWORD})
+        if esito:
+            from .negozio import HEADER_NEGOZIO, imposta_negozio_attivo
+            imposta_negozio_attivo(esito[0], request.META.get(HEADER_NEGOZIO))
         return esito
 
     @staticmethod

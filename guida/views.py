@@ -29,7 +29,9 @@ class _PermessiGuida:
             # L'Admin EHS consulta (senza modificare) le guide di fornitori e store.
             profilo = self.request.query_params.get('profilo')
             return qs.filter(profilo=profilo if profilo in PROFILI_ADMIN_EHS else 'fornitore', attivo=True)
-        return qs.filter(profilo=user.livello_accesso, attivo=True)
+        # Il People&Culture lavora come lo Store: legge la guida dello Store.
+        profilo = 'store' if user.livello_accesso == 'pc' else user.livello_accesso
+        return qs.filter(profilo=profilo, attivo=True)
 
 
 class ArgomentiGuidaView(_PermessiGuida, generics.ListCreateAPIView):

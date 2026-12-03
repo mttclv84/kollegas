@@ -9,6 +9,7 @@ from django.utils import timezone
 from .models import Iscrizione, RichiestaCancellazione
 from .serializers import IscrizioneSerializer, RichiestaCancellazioneSerializer
 from users.accesso import MESSAGGIO_SOLA_VISIONE_EHS, sola_visione_ehs
+from users.negozio import negozio_attivo_id, opera_per_negozio
 from users.permissions import IsAdminOrHOEHS, IsAdminOrHOOrArea, CanManageUsers, IsAdminOrHOOrAreaEHS
 
 GIORNI_BLOCCO = 12
@@ -69,8 +70,8 @@ class IscrizioneListCreateView(generics.ListCreateAPIView):
         user_id = self.request.query_params.get('user')
         if user_id:
             qs = qs.filter(user_id=user_id)
-        if user.livello_accesso == 'store' and not evento_id:
-            qs = qs.filter(user__store=user.store)
+        if opera_per_negozio(user) and not evento_id:
+            qs = qs.filter(user__store_id=negozio_attivo_id(user))
         data_da = self.request.query_params.get('data_da')
         data_a = self.request.query_params.get('data_a')
         if data_da:
@@ -85,7 +86,7 @@ class IscrizioneListCreateView(generics.ListCreateAPIView):
         from django.contrib.auth import get_user_model
         User = get_user_model()
         target_user = User.objects.get(pk=target_user_id)
-        if user.livello_accesso == 'store' and target_user.store_id != user.store_id:
+        if opera_per_negozio(user) and target_user.store_id != negozio_attivo_id(user):
             self.permission_denied(self.request, message='Puoi iscrivere solo collaboratori del tuo store.')
         # Gli account di servizio (negozio, fornitore) non sono persone da formare.
         if target_user.livello_accesso in ('store', 'fornitore'):
@@ -138,8 +139,8 @@ class IscrizioneDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_queryset(self):
         user = self.request.user
         qs = Iscrizione.objects.select_related('user', 'user__store', 'evento', 'evento__attivita')
-        if user.livello_accesso == 'store':
-            qs = qs.filter(user__store=user.store)
+        if opera_per_negozio(user):
+            qs = qs.filter(user__store_id=negozio_attivo_id(user))
         return qs
 
     def update(self, request, *args, **kwargs):
@@ -170,7 +171,7 @@ class IscrizioneDetailView(generics.RetrieveUpdateDestroyAPIView):
             sessione = EHSSessione.objects.filter(calendario_evento=evento, stato='COMPLETATA').first()
             if sessione is not None:
                 rimuovi_partecipante_completata(sessione, iscrizione.user)
-        if user.livello_accesso == 'store':
+        if opera_per_negozio(user):
             # Edizione su più giornate: conta la prima giornata.
             delta = (prima_data(iscrizione.evento) - date.today()).days
             soglia = giorni_blocco(iscrizione.evento)
@@ -205,8 +206,8 @@ class DeleteAssentiView(APIView):
         qs = filtra_profili(Iscrizione.objects.filter(stato='assente'), request)
         if sola_visione_ehs(user):
             qs = qs.exclude(evento__is_ehs=True)
-        if user.livello_accesso == 'store':
-            qs = qs.filter(user__store=user.store)
+        if opera_per_negozio(user):
+            qs = qs.filter(user__store_id=negozio_attivo_id(user))
         params = request.query_params
         if params.get('data_da'):
             qs = qs.filter(evento__data__gte=params['data_da'])
@@ -240,8 +241,8 @@ class ReportView(APIView):
         ).filter(stato__in=['partecipato', 'assente', 'iscritto'])
         qs = filtra_profili(qs, request)
 
-        if user.livello_accesso == 'store':
-            qs = qs.filter(user__store=user.store)
+        if opera_per_negozio(user):
+            qs = qs.filter(user__store_id=negozio_attivo_id(user))
 
         params = request.query_params
         if params.get('data_da'):
@@ -323,7 +324,7 @@ class RichiestaCancellazioneListCreateView(APIView):
         from django.db.models import Q
         user = request.user
         qs = RichiestaCancellazione.objects.select_related(
-            'richiedente', 'richiedente__store',
+            'richiedente', 'richiedente__store', 'negozio',
             'processed_by',
             'iscrizione', 'iscrizione__user', 'iscrizione__user__store',
             'iscrizione__evento', 'iscrizione__evento__attivita',
@@ -335,8 +336,8 @@ class RichiestaCancellazioneListCreateView(APIView):
             qs = qs.filter(snap_tipologia=TIPOLOGIA_EHS)
         elif ambito == 'altro':
             qs = qs.exclude(snap_tipologia=TIPOLOGIA_EHS)
-        if user.livello_accesso == 'store':
-            qs = qs.filter(richiedente__store=user.store)
+        if opera_per_negozio(user):
+            qs = qs.filter(negozio_id=negozio_attivo_id(user))
         elif user.livello_accesso == 'admin':
             pass  # vede tutto
         elif user.livello_accesso == 'admin_ehs':
@@ -354,7 +355,7 @@ class RichiestaCancellazioneListCreateView(APIView):
 
     def post(self, request):
         user = request.user
-        if user.livello_accesso not in ('store', 'admin', 'ho'):
+        if user.livello_accesso not in ('admin', 'ho') and not opera_per_negozio(user):
             return Response({'detail': 'Non autorizzato.'}, status=403)
 
         iscrizione_id = request.data.get('iscrizione')
@@ -371,7 +372,7 @@ class RichiestaCancellazioneListCreateView(APIView):
 
         if iscrizione.evento.is_ehs and sola_visione_ehs(user):
             return Response({'detail': MESSAGGIO_SOLA_VISIONE_EHS}, status=403)
-        if user.livello_accesso == 'store' and iscrizione.user.store_id != user.store_id:
+        if opera_per_negozio(user) and iscrizione.user.store_id != negozio_attivo_id(user):
             return Response({'detail': 'Iscrizione non di questo store.'}, status=403)
 
         delta = (prima_data(iscrizione.evento) - date.today()).days
@@ -382,6 +383,7 @@ class RichiestaCancellazioneListCreateView(APIView):
         richiesta = RichiestaCancellazione.objects.create(
             iscrizione=iscrizione,
             richiedente=user,
+            negozio=iscrizione.user.store,
             motivazione=motivazione,
             snap_attivita_nome=iscrizione.evento.attivita.nome,
             snap_evento_data=iscrizione.evento.data,
@@ -439,10 +441,10 @@ class NotificheView(APIView):
 
     def get(self, request):
         user = request.user
-        if user.livello_accesso not in ('store',):
+        if not opera_per_negozio(user):
             return Response([])
         qs = RichiestaCancellazione.objects.filter(
-            richiedente__store=user.store,
+            negozio_id=negozio_attivo_id(user),
             stato__in=('approvata', 'rifiutata'),
             notifica_letta=False,
         )
@@ -450,9 +452,9 @@ class NotificheView(APIView):
 
     def post(self, request):
         user = request.user
-        if user.livello_accesso == 'store':
+        if opera_per_negozio(user):
             RichiestaCancellazione.objects.filter(
-                richiedente__store=user.store,
+                negozio_id=negozio_attivo_id(user),
                 notifica_letta=False,
             ).update(notifica_letta=True)
         return Response({'ok': True})

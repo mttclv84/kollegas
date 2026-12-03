@@ -1,5 +1,7 @@
 from rest_framework.permissions import BasePermission
 
+from .negozio import negozio_attivo_id, opera_per_negozio
+
 
 class IsAdmin(BasePermission):
     def has_permission(self, request, view):
@@ -36,19 +38,21 @@ class IsAdminOrHOOrAreaEHS(BasePermission):
 
 
 class IsStore(BasePermission):
+    """Store e People&Culture (che lavora come lo Store del negozio scelto)."""
     def has_permission(self, request, view):
-        return request.user.is_authenticated and request.user.livello_accesso == 'store'
+        return request.user.is_authenticated and opera_per_negozio(request.user)
 
 
 class CanManageUsers(BasePermission):
-    """Admin e HO possono gestire tutti gli utenti; Store solo del proprio store."""
+    """Admin e HO possono gestire tutti gli utenti; Store e P&C solo quelli del negozio attivo."""
     def has_permission(self, request, view):
-        return request.user.is_authenticated and request.user.livello_accesso in ('admin', 'ho', 'store')
+        return request.user.is_authenticated and (
+            request.user.livello_accesso in ('admin', 'ho') or opera_per_negozio(request.user))
 
     def has_object_permission(self, request, view, obj):
         user = request.user
         if user.livello_accesso in ('admin', 'ho'):
             return True
-        if user.livello_accesso == 'store':
-            return obj.store_id == user.store_id
+        if opera_per_negozio(user):
+            return obj.store_id is not None and obj.store_id == negozio_attivo_id(user)
         return False

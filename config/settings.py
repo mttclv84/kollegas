@@ -142,6 +142,9 @@ CORS_ALLOWED_ORIGIN_REGEXES = [
     r'^https://kollegas\.it$',
 ]
 CORS_ALLOW_CREDENTIALS = True
+# X-Negozio: il negozio scelto dal People&Culture (vedi users/negozio.py).
+from corsheaders.defaults import default_headers  # noqa: E402
+CORS_ALLOW_HEADERS = (*default_headers, 'x-negozio')
 
 # --- Email ---
 # Le notifiche EHS (nuove richieste al fornitore, date proposte, conferme con link alla

@@ -186,7 +186,8 @@ class Command(BaseCommand):
             if (u.cognome, u.nome) != (cognome, nome):
                 modifiche.append(f'nome {u.cognome} {u.nome} -> {cognome} {nome}')
                 u.cognome, u.nome = cognome, nome
-            if u.livello_accesso not in LIVELLI_INTOCCABILI and u.livello_accesso != livello:
+            # Il livello People&Culture lo assegna l'Admin: l'anagrafica non lo riporta a Base.
+            if u.livello_accesso not in LIVELLI_INTOCCABILI + ('pc',) and u.livello_accesso != livello:
                 modifiche.append(f'livello {u.livello_accesso} -> {livello}')
                 u.livello_accesso = livello
             if store and u.store_id != store.id:
