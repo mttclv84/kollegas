@@ -26,7 +26,7 @@ from .serializers import (
     AuditLogSerializer, RichiestaCreazionoProfiloSerializer,
     RichiestaEliminazioneProfiloSerializer, RichiestaResetPasswordSerializer, dati_utente_login,
 )
-from .negozio import negozio_attivo, negozio_attivo_id, opera_per_negozio
+from .negozio import e_profilo_del_negozio, negozio_attivo, negozio_attivo_id, opera_per_negozio
 from .permissions import IsAdmin, IsAdminOrHO, IsAdminOrHOOrArea, CanManageUsers, IsAdminEHS, IsAdminOrHOEHS, IsAdminOrHOOrAreaEHS
 
 
@@ -232,9 +232,19 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
         if self.request.user.livello_accesso == 'ho' and target.livello_accesso not in LIVELLI_GESTITI_DA_HO:
             raise PermissionDenied("HO può modificare o disattivare solo i profili Base: gli altri li gestisce l'Admin.")
 
+    # Il profilo Store del negozio è legato a Gestione Store, che lo riscrive a ogni modifica
+    # del negozio: questi dati si cambiano solo da lì (qui restano password e documenti).
+    CAMPI_DA_GESTIONE_STORE = ('email', 'cognome', 'nome', 'store', 'livello_accesso', 'is_active')
+    MSG_DA_GESTIONE_STORE = 'Il profilo Store si modifica da Gestione Store (email, nome, negozio e disattivazione).'
+
     def perform_update(self, serializer):
         from rest_framework.exceptions import ValidationError
         self._verifica_profilo_protetto(serializer.instance)
+        if e_profilo_del_negozio(serializer.instance):
+            cambiati = [c for c in self.CAMPI_DA_GESTIONE_STORE
+                        if c in serializer.validated_data and serializer.validated_data[c] != getattr(serializer.instance, c)]
+            if cambiati:
+                raise ValidationError({'detail': self.MSG_DA_GESTIONE_STORE})
         livello_chi_modifica = self.request.user.livello_accesso
         nuovo_livello = serializer.validated_data.get('livello_accesso')
         if nuovo_livello and livello_chi_modifica == 'ho' and nuovo_livello not in LIVELLI_GESTITI_DA_HO:
@@ -340,6 +350,8 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
         self._verifica_profilo_protetto(instance)
+        if e_profilo_del_negozio(instance):
+            return Response({'detail': self.MSG_DA_GESTIONE_STORE}, status=status.HTTP_400_BAD_REQUEST)
         instance.is_active = False
         instance.save()
         log_audit(request.user, 'disattiva', 'utente', instance,

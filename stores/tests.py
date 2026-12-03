@@ -64,6 +64,21 @@ class ProfiloStorePersonaleTest(TestCase):
         c.force_authenticate(utente)
         return c
 
+    def test_profilo_del_negozio_si_modifica_solo_da_gestione_store(self):
+        admin = self._client(self.admin)
+        r = admin.patch(f'/api/users/{self.negozio.id}/', {'email': 'altra@x.it'}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(admin.delete(f'/api/users/{self.negozio.id}/').status_code, 400)
+        # Password e dati non legati al negozio restano modificabili.
+        self.assertEqual(admin.patch(f'/api/users/{self.negozio.id}/', {'commento_mapping': 'x'},
+                                     format='json').status_code, 200)
+        lista = {u['id']: u['profilo_negozio'] for u in admin.get('/api/users/').json()}
+        self.assertTrue(lista[self.negozio.id])
+        self.assertFalse(lista[self.pnc.id])
+        # Il profilo Store personale (es. di un BP) si può ancora cambiare, anche di livello.
+        r = admin.patch(f'/api/users/{self.pnc.id}/', {'livello_accesso': 'pcbp'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+
     def test_modificare_il_negozio_aggiorna_solo_il_profilo_del_negozio(self):
         r = self._client(self.admin).patch(f'/api/stores/{self.store.id}/', {'email_store': 'nuova275@x.it'}, format='json')
         self.assertEqual(r.status_code, 200, r.content)

@@ -5,7 +5,7 @@ from django.db.models import F
 from django.utils import timezone
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied, Throttled
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-from .negozio import etichetta_profilo, gestisce_piu_negozi
+from .negozio import e_profilo_del_negozio, etichetta_profilo, gestisce_piu_negozi
 from .accesso import MESSAGGIO_TENTATIVI, ha_accesso, messaggio_senza_accesso, password_comune, revoca_sessioni
 from .models import (
     User, Role, PercorsoCrescita, AuditLog, RichiestaCreazioneProfilo, RichiestaEliminazioneProfilo,
@@ -113,6 +113,11 @@ class UserListSerializer(serializers.ModelSerializer):
     last_login = serializers.SerializerMethodField()
     # Negozi del People&Culture (letti solo per i P&C: pochi, niente query per gli altri).
     negozi_gestiti = serializers.SerializerMethodField()
+    # Profilo Store del negozio: email, nome, negozio e stato si cambiano da Gestione Store.
+    profilo_negozio = serializers.SerializerMethodField()
+
+    def get_profilo_negozio(self, obj):
+        return e_profilo_del_negozio(obj)
 
     def get_negozi_gestiti(self, obj):
         return [s.id for s in obj.negozi_gestiti.all()] if gestisce_piu_negozi(obj) else []
@@ -129,7 +134,7 @@ class UserListSerializer(serializers.ModelSerializer):
             'id', 'cognome', 'nome', 'email', 'sesso', 'livello_accesso',
             'store', 'store_nome', 'codice_matricola', 'ruolo', 'ruolo_nome',
             'foto', 'commento_mapping', 'long_absence', 'is_active', 'created_at', 'last_login',
-            'negozi_gestiti',
+            'negozi_gestiti', 'profilo_negozio',
         ]
 
 

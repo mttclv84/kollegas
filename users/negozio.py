@@ -55,3 +55,13 @@ def gestisce_piu_negozi(user):
 def etichetta_profilo(user):
     """'People&Culture' o 'P&C BP' se la richiesta l'ha fatta uno di loro, altrimenti stringa vuota."""
     return ETICHETTE_PROFILO.get(getattr(user, 'livello_accesso', None), '')
+
+
+def e_profilo_del_negozio(user):
+    """Il profilo Store del negozio, quello che Gestione Store crea e riscrive (email del
+    negozio, oppure nome del negozio senza nome di persona). I profili Store personali no."""
+    negozio = user.store if getattr(user, 'livello_accesso', None) == 'store' else None
+    if negozio is None:
+        return False
+    email_negozio = (negozio.email_store or '').strip().lower()
+    return bool(email_negozio and user.email.lower() == email_negozio) or (user.cognome == negozio.nome and not user.nome)
