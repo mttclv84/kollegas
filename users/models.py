@@ -48,6 +48,7 @@ class User(AbstractBaseUser, PermissionsMixin):
         ('base', 'Base'),
         ('fornitore', 'Fornitore EHS'),
         ('pc', 'People&Culture'),
+        ('pcbp', 'P&C BP'),
     ]
 
     SESSO_CHOICES = [

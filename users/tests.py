@@ -678,3 +678,26 @@ class PeopleCultureTest(TestCase):
         self.assertTrue(User.objects.filter(email='sm271@primark.it', negozi_gestiti=self.milano).exists())
         call_command('crea_profili_people_culture', '--applica', stdout=StringIO())
         self.assertEqual(User.objects.filter(email__startswith='sm27').count(), 2)  # non duplica
+
+    def test_pc_bp_persona_che_gestisce_piu_negozi(self):
+        from ehs.services import persone_monitorate
+        from participants.models import Iscrizione
+        admin = APIClient()
+        admin.force_authenticate(self.admin)
+        r = admin.patch(f'/api/users/{self.pc.id}/', {'livello_accesso': 'pcbp',
+                                                      'negozi_gestiti': [self.roma.id, self.milano.id]}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.pc.refresh_from_db()
+        # A differenza del People&Culture è una persona: resta da formare nel suo negozio.
+        self.assertIn(self.pc, persone_monitorate(self.torino))
+        bp_milano = self._client(self.pc, self.milano)
+        self.assertEqual({u['cognome'] for u in bp_milano.get('/api/users/').json()}, {'Neri'})
+        self.assertEqual([n['nome'] for n in bp_milano.get('/api/me/').json()['negozi_elenco']], ['Milano', 'Roma'])
+        evento = Evento.objects.create(
+            data=date.today() + timedelta(days=5), ora_inizio=time(9), ora_fine=time(13),
+            attivita=AttivitaCatalogo.objects.create(nome='Corso vendita', tipologia='ld'),
+            host=Host.objects.create(descrizione='Trainer', posizione='interno'))
+        isc = Iscrizione.objects.create(evento=evento, user=self.persona_milano, stato='iscritto')
+        r = bp_milano.post('/api/richieste-cancellazione/', {'iscrizione': isc.id, 'motivazione': 'ferie'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual((r.data['richiedente_profilo'], r.data['richiedente_store']), ('P&C BP', 'Milano'))

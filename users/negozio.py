@@ -1,12 +1,13 @@
 """Profili che lavorano "come un negozio".
 
-Lo Store lavora sempre sul proprio negozio. Il People&Culture (livello 'pc') gestisce
-uno o più negozi e ne sceglie uno alla volta: il frontend lo indica nell'header
+Lo Store lavora sempre sul proprio negozio. Il People&Culture (livello 'pc', account di
+negozio sm<codice>) e il P&C BP (livello 'pcbp', persona) gestiscono uno o più negozi e ne sceglie uno alla volta: il frontend lo indica nell'header
 X-Negozio, e qui si accetta solo se è davvero tra i suoi negozi (altrimenti vale il
 primo in ordine alfabetico). Per tutto il resto il P&C fa esattamente ciò che fa lo Store.
 """
 
-PROFILI_NEGOZIO = ('store', 'pc')
+PROFILI_MULTI_NEGOZIO = ('pc', 'pcbp')
+PROFILI_NEGOZIO = ('store',) + PROFILI_MULTI_NEGOZIO
 # Account di servizio, non persone: esclusi da percentuali, Panel EHS, Mapping e iscrizioni.
 # Il People&Culture è un account di negozio (sm<codice>@primark.it), come lo Store.
 LIVELLI_ACCOUNT_SERVIZIO = ('store', 'fornitore', 'pc')
@@ -18,7 +19,7 @@ def opera_per_negozio(user):
 
 
 def imposta_negozio_attivo(user, negozio_id=None):
-    if getattr(user, 'livello_accesso', None) != 'pc':
+    if getattr(user, 'livello_accesso', None) not in PROFILI_MULTI_NEGOZIO:
         return
     gestiti = user.negozi_gestiti.order_by('nome')
     scelto = None
@@ -32,7 +33,7 @@ def negozio_attivo(user):
     livello = getattr(user, 'livello_accesso', None)
     if livello == 'store':
         return user.store
-    if livello == 'pc':
+    if livello in PROFILI_MULTI_NEGOZIO:
         if not hasattr(user, '_negozio_attivo'):
             imposta_negozio_attivo(user)
         return user._negozio_attivo
@@ -44,6 +45,13 @@ def negozio_attivo_id(user):
     return negozio.id if negozio else None
 
 
+ETICHETTE_PROFILO = {'pc': 'People&Culture', 'pcbp': 'P&C BP'}
+
+
+def gestisce_piu_negozi(user):
+    return getattr(user, 'livello_accesso', None) in PROFILI_MULTI_NEGOZIO
+
+
 def etichetta_profilo(user):
-    """'People&Culture' se la richiesta l'ha fatta un P&C, altrimenti stringa vuota."""
-    return 'People&Culture' if getattr(user, 'livello_accesso', None) == 'pc' else ''
+    """'People&Culture' o 'P&C BP' se la richiesta l'ha fatta uno di loro, altrimenti stringa vuota."""
+    return ETICHETTE_PROFILO.get(getattr(user, 'livello_accesso', None), '')

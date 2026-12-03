@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from users.negozio import etichetta_profilo
+from users.negozio import etichetta_profilo, gestisce_piu_negozi
 
 from .models import Iscrizione, RichiestaCancellazione
 
@@ -85,7 +85,7 @@ class RichiestaCancellazioneSerializer(serializers.ModelSerializer):
 
     # Per il People&Culture conta il negozio per cui ha chiesto, non quello in cui lavora.
     def get_richiedente_store(self, obj):
-        negozio = obj.negozio if obj.richiedente.livello_accesso == 'pc' else obj.richiedente.store
+        negozio = obj.negozio if gestisce_piu_negozi(obj.richiedente) else obj.richiedente.store
         return negozio.nome if negozio else None
 
     def get_richiedente_profilo(self, obj):

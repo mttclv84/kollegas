@@ -29,8 +29,8 @@ class _PermessiGuida:
             # L'Admin EHS consulta (senza modificare) le guide di fornitori e store.
             profilo = self.request.query_params.get('profilo')
             return qs.filter(profilo=profilo if profilo in PROFILI_ADMIN_EHS else 'fornitore', attivo=True)
-        # Il People&Culture lavora come lo Store: legge la guida dello Store.
-        profilo = 'store' if user.livello_accesso == 'pc' else user.livello_accesso
+        # People&Culture e P&C BP lavorano come lo Store: leggono la guida dello Store.
+        profilo = 'store' if user.livello_accesso in ('pc', 'pcbp') else user.livello_accesso
         return qs.filter(profilo=profilo, attivo=True)
 
 

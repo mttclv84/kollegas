@@ -14,7 +14,7 @@ from .models import EHSSessioneLog
 logger = logging.getLogger(__name__)
 
 RUOLI_FORNITORE = ('fornitore', 'admin', 'admin_ehs', 'ho')
-RUOLI_STORE = ('store', 'pc', 'admin', 'admin_ehs', 'ho')
+RUOLI_STORE = ('store', 'pc', 'pcbp', 'admin', 'admin_ehs', 'ho')
 RUOLI_ADMIN = ('admin', 'admin_ehs', 'ho')
 # Solo l'EHS Admin (e l'Admin generale) decide sulle richieste eccezionali.
 RUOLI_APPROVAZIONE_ECCEZIONI = ('admin', 'admin_ehs')

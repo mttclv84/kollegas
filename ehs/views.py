@@ -61,7 +61,7 @@ User = get_user_model()
 # solo STORE/FORNITORE/ADMIN; HO è incluso per coerenza con il resto di Kollegas,
 # dove è trattato quasi ovunque come equivalente ad ADMIN — vedi step 3).
 # 'area' entra solo in lettura: le scritture le blocca SolaVisioneEHSMiddleware.
-RUOLI_EHS = ('store', 'pc', 'fornitore', 'admin', 'admin_ehs', 'ho', 'area')
+RUOLI_EHS = ('store', 'pc', 'pcbp', 'fornitore', 'admin', 'admin_ehs', 'ho', 'area')
 
 
 def _parse_data(value):
@@ -135,7 +135,7 @@ class EHSCorsoFornitoriView(APIView):
 
     def get(self, request, pk):
         user = request.user
-        if user.livello_accesso not in ('store', 'pc', 'admin', 'admin_ehs', 'ho'):
+        if user.livello_accesso not in ('store', 'pc', 'pcbp', 'admin', 'admin_ehs', 'ho'):
             return Response({'detail': 'Non autorizzato.'}, status=403)
         corso = get_object_or_404(EHSCorso, pk=pk)
         if opera_per_negozio(user):
@@ -208,7 +208,7 @@ class EHSSessioneListCreateView(APIView):
 
     def post(self, request):
         user = request.user
-        if user.livello_accesso not in ('store', 'pc', 'admin', 'admin_ehs', 'ho'):
+        if user.livello_accesso not in ('store', 'pc', 'pcbp', 'admin', 'admin_ehs', 'ho'):
             return Response({'detail': 'Non autorizzato.'}, status=403)
 
         corso_id = request.data.get('corso')
@@ -1104,7 +1104,7 @@ class EHSConfigurazioneView(APIView):
 
 # Chi può consultare matrice e registro: Area e Store compresi (lo store solo per il
 # proprio negozio). Le modifiche alla matrice sono riservate ad Admin/EHS Admin.
-RUOLI_LETTURA_OBBLIGHI = ('admin', 'admin_ehs', 'ho', 'area', 'store', 'pc')
+RUOLI_LETTURA_OBBLIGHI = ('admin', 'admin_ehs', 'ho', 'area', 'store', 'pc', 'pcbp')
 
 
 def _negozio_consentito(request, negozio_id):

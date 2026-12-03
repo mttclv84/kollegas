@@ -5,7 +5,7 @@ from django.db.models import F
 from django.utils import timezone
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied, Throttled
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
-from .negozio import etichetta_profilo
+from .negozio import etichetta_profilo, gestisce_piu_negozi
 from .accesso import MESSAGGIO_TENTATIVI, ha_accesso, messaggio_senza_accesso, password_comune, revoca_sessioni
 from .models import (
     User, Role, PercorsoCrescita, AuditLog, RichiestaCreazioneProfilo, RichiestaEliminazioneProfilo,
@@ -33,7 +33,7 @@ def dati_utente_login(user):
         'password_scadenza': user.password_scadenza,
         # People&Culture: i negozi tra cui scegliere quello su cui lavorare.
         'negozi_gestiti': ([{'id': s.id, 'nome': s.nome} for s in user.negozi_gestiti.order_by('nome')]
-                           if user.livello_accesso == 'pc' else []),
+                           if gestisce_piu_negozi(user) else []),
     }
 
 
@@ -115,7 +115,7 @@ class UserListSerializer(serializers.ModelSerializer):
     negozi_gestiti = serializers.SerializerMethodField()
 
     def get_negozi_gestiti(self, obj):
-        return [s.id for s in obj.negozi_gestiti.all()] if obj.livello_accesso == 'pc' else []
+        return [s.id for s in obj.negozi_gestiti.all()] if gestisce_piu_negozi(obj) else []
 
     def get_last_login(self, obj):
         request = self.context.get('request')
@@ -232,7 +232,7 @@ class RichiestaCreazionoProfiloSerializer(serializers.ModelSerializer):
 
     # Per il People&Culture conta il negozio per cui ha chiesto, non quello in cui lavora.
     def get_richiedente_store(self, obj):
-        negozio = obj.store if obj.richiedente.livello_accesso == 'pc' else obj.richiedente.store
+        negozio = obj.store if gestisce_piu_negozi(obj.richiedente) else obj.richiedente.store
         return negozio.nome if negozio else None
 
     def get_richiedente_profilo(self, obj):
@@ -255,7 +255,7 @@ class RichiestaEliminazioneProfiloSerializer(serializers.ModelSerializer):
         read_only_fields = ['richiedente', 'snap_nome', 'stato', 'processed_by', 'processed_at', 'created_at']
 
     def get_richiedente_store(self, obj):
-        negozio = obj.target_user.store if obj.richiedente.livello_accesso == 'pc' else obj.richiedente.store
+        negozio = obj.target_user.store if gestisce_piu_negozi(obj.richiedente) else obj.richiedente.store
         return negozio.nome if negozio else None
 
     def get_richiedente_profilo(self, obj):
