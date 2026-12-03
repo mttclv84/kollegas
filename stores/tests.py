@@ -206,3 +206,24 @@ class ProgrammiCompletamentoTest(TestCase):
                          [('Rossi', False), ('Verdi', False), ('Zeta', True)])
         zoom = self.c.get(f'/api/stores/{self.negozio.id}/completamento/zoom/', params).json()
         self.assertIn('Zeta', [u['cognome'] for u in zoom['utenti']])
+
+
+class ProfiloPeopleCultureAutomaticoTest(TestCase):
+    def test_nuovo_negozio_crea_il_profilo_sm_e_la_disattivazione_lo_spegne(self):
+        admin = APIClient()
+        admin.force_authenticate(User.objects.create_user(email='a@x.it', password='x', cognome='A', nome='A',
+                                                          livello_accesso='admin'))
+        r = admin.post('/api/stores/', {'codice_store': '298', 'nome': 'Pisa 298', 'comune': 'Pisa',
+                                        'provincia': 'PI', 'email_store': 'pi@x.it'}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        sm = User.objects.get(email='sm298@primark.it')
+        self.assertEqual((sm.livello_accesso, sm.cognome, sm.nome, sm.store.nome), ('pc', 'SM298', 'Pisa 298', 'Pisa 298'))
+        self.assertEqual([n.nome for n in sm.negozi_gestiti.all()], ['Pisa 298'])
+        self.assertFalse(sm.has_usable_password())
+        # Senza codice numerico nessun profilo sm.
+        admin.post('/api/stores/', {'nome': 'Sede', 'comune': 'Milano', 'provincia': 'MI', 'email_store': 's@x.it'},
+                   format='json')
+        self.assertEqual(User.objects.filter(livello_accesso='pc').count(), 1)
+        admin.delete(f"/api/stores/{r.data['id']}/")
+        sm.refresh_from_db()
+        self.assertFalse(sm.is_active)

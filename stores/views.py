@@ -36,6 +36,34 @@ def _sync_store_user(store, password=None):
 
     user.save()
 
+def _email_profilo_pc(store):
+    codice = (store.codice_store or '').strip()
+    return f'sm{codice}@primark.it' if codice.isdigit() else None
+
+
+def _crea_profilo_pc(store):
+    """Nuovo negozio: crea anche il profilo People&Culture sm<codice>@primark.it, che
+    gestisce il negozio. Senza password: l'Admin la genera con Reset password.
+    Se l'email esiste già non tocca nulla."""
+    from users.models import User
+    email = _email_profilo_pc(store)
+    if not email or User.objects.filter(email__iexact=email).exists():
+        return
+    user = User(email=email, cognome=f'SM{store.codice_store.strip()}', nome=store.nome,
+                livello_accesso='pc', store=store, sesso='NS')
+    user.set_unusable_password()
+    user.save()
+    user.negozi_gestiti.set([store])
+
+
+def _disattiva_profilo_pc(store):
+    """Negozio disattivato: si disattiva anche il suo profilo sm<codice>."""
+    from users.models import User
+    email = _email_profilo_pc(store)
+    if email:
+        User.objects.filter(email__iexact=email, livello_accesso='pc', store=store).update(is_active=False)
+
+
 class StoreListCreateView(generics.ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
@@ -55,6 +83,7 @@ class StoreListCreateView(generics.ListCreateAPIView):
     def perform_create(self, serializer):
         store = serializer.save()
         _sync_store_user(store, password=store.portale_password)
+        _crea_profilo_pc(store)
 
 
 class StoreDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -78,6 +107,7 @@ class StoreDetailView(generics.RetrieveUpdateDestroyAPIView):
         instance.is_active = False
         instance.save()
         _sync_store_user(instance)  # disattiva anche il User collegato
+        _disattiva_profilo_pc(instance)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
