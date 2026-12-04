@@ -242,3 +242,14 @@ class ProfiloPeopleCultureAutomaticoTest(TestCase):
         admin.delete(f"/api/stores/{r.data['id']}/")
         sm.refresh_from_db()
         self.assertFalse(sm.is_active)
+
+    def test_gestione_store_mostra_i_due_profili_del_negozio(self):
+        admin = APIClient()
+        admin.force_authenticate(User.objects.create_user(email='a@x.it', password='x', cognome='A', nome='A',
+                                                          livello_accesso='admin'))
+        r = admin.post('/api/stores/', {'codice_store': '299', 'nome': 'Lucca 299', 'comune': 'Lucca',
+                                        'provincia': 'LU', 'email_store': 'lu@x.it'}, format='json')
+        riga = next(s for s in admin.get('/api/stores/').json()['results'] if s['id'] == r.data['id'])
+        self.assertEqual((riga['profilo_store']['email'], riga['profilo_sm']['email']), ('lu@x.it', 'sm299@primark.it'))
+        admin.patch(f"/api/stores/{r.data['id']}/", {'nome': 'Lucca Centro 299'}, format='json')
+        self.assertEqual(User.objects.get(email='sm299@primark.it').nome, 'Lucca Centro 299')

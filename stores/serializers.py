@@ -45,6 +45,22 @@ class StoreListSerializer(PasswordPortaleNascostaMixin, serializers.ModelSeriali
     def get_collaboratori_count(self, obj):
         return obj.collaboratori.filter(is_active=True).count()
 
+    def to_representation(self, instance):
+        """Solo per l'Admin (Gestione Store): i due profili di accesso del negozio,
+        il profilo Store e il People&Culture sm<codice>, per gestirli dallo stesso posto."""
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        if request and getattr(request.user, 'livello_accesso', None) == 'admin':
+            from users.models import User
+            from users.negozio import e_profilo_del_negozio
+            profilo_store = next((u for u in User.objects.filter(livello_accesso='store', store=instance, is_active=True)
+                                  .select_related('store') if e_profilo_del_negozio(u)), None)
+            codice = (instance.codice_store or '').strip()
+            sm = User.objects.filter(email__iexact=f'sm{codice}@primark.it', livello_accesso='pc').first() if codice else None
+            data['profilo_store'] = {'id': profilo_store.id, 'email': profilo_store.email} if profilo_store else None
+            data['profilo_sm'] = {'id': sm.id, 'email': sm.email, 'attivo': sm.is_active} if sm else None
+        return data
+
 
 class AreaSerializer(serializers.ModelSerializer):
     store_ids = serializers.PrimaryKeyRelatedField(

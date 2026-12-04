@@ -56,6 +56,14 @@ def _crea_profilo_pc(store):
     user.negozi_gestiti.set([store])
 
 
+def _allinea_nome_profilo_pc(store):
+    """Il nome del profilo sm<codice> segue il nome del negozio."""
+    from users.models import User
+    email = _email_profilo_pc(store)
+    if email:
+        User.objects.filter(email__iexact=email, livello_accesso='pc', store=store).update(nome=store.nome)
+
+
 def _disattiva_profilo_pc(store):
     """Negozio disattivato: si disattiva anche il suo profilo sm<codice>."""
     from users.models import User
@@ -101,6 +109,7 @@ class StoreDetailView(generics.RetrieveUpdateDestroyAPIView):
         store = serializer.save()
         password = self.request.data.get('portale_password')
         _sync_store_user(store, password=password)
+        _allinea_nome_profilo_pc(store)
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
