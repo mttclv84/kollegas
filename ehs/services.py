@@ -1139,29 +1139,6 @@ def scadenze_in_arrivo(negozio=None, giorni=GIORNI_ALERT_SCADENZA):
     return risultato
 
 
-def genera_notifiche_scadenza():
-    """Genera una notifica per il negozio dove l'utente è attualmente in forza
-    (`User.store`, non necessariamente quello dove ha fatto il corso) per ogni
-    formazione del registro che scade entro GIORNI_ALERT_SCADENZA giorni. Le
-    formazioni già scadute non generano popup (restano in rosso nel pannello
-    Scadenze e nel Completamento): così un import storico non inonda i negozi.
-    Idempotente grazie al vincolo OneToOne su `formazione`.
-    Ritorna il numero di notifiche create."""
-    from .models import EHSNotificaScadenza
-
-    oggi = timezone.now().date()
-    soglia = oggi + timedelta(days=GIORNI_ALERT_SCADENZA)
-    creati = 0
-    for f in _ultime_formazioni_con_scadenza():
-        if not (oggi <= f.scadenza <= soglia) or not f.utente.store_id:
-            continue
-        _, created = EHSNotificaScadenza.objects.get_or_create(
-            formazione=f, defaults={'negozio_destinatario': f.utente.store}
-        )
-        creati += created
-    return creati
-
-
 def esegui_automatismi_giornalieri():
     """Automatismi EHS da eseguire una volta al giorno. Non c'è uno schedulatore:
     li fa partire il primo accesso del giorno (vedi ehs.middleware). L'update
@@ -1175,8 +1152,7 @@ def esegui_automatismi_giornalieri():
              .update(ultimo_controllo_giornaliero=oggi))
     if not vinto:
         return None
-    # I popup di scadenza sono disattivati: le scadenze restano visibili nel pannello
-    # Scadenze e nel Completamento (genera_notifiche_scadenza non viene più chiamata).
+    # Niente popup di scadenza: le scadenze restano visibili nel pannello Scadenze e nel Completamento.
     avvisate, annullate = controlla_minimo_partecipanti()
     logger.info('Automatismi EHS giornalieri: %s aule sotto il minimo avvisate, %s annullate',
                 avvisate, annullate)

@@ -17,7 +17,7 @@ from .accesso import (
 )
 from .models import (
     Role, PercorsoCrescita, AuditLog, UserDocument, RichiestaCreazioneProfilo, RichiestaEliminazioneProfilo,
-    NotificaTrasferimento, RichiestaResetPassword,
+    RichiestaResetPassword,
 )
 from participants.models import Iscrizione
 from .serializers import (
@@ -26,7 +26,7 @@ from .serializers import (
     AuditLogSerializer, RichiestaCreazionoProfiloSerializer,
     RichiestaEliminazioneProfiloSerializer, RichiestaResetPasswordSerializer, dati_utente_login,
 )
-from .negozio import e_profilo_del_negozio, negozio_attivo, negozio_attivo_id, opera_per_negozio
+from .negozio import e_profilo_del_negozio, negozio_attivo_id, opera_per_negozio
 from .permissions import IsAdmin, IsAdminOrHO, IsAdminOrHOOrArea, CanManageUsers, IsAdminEHS, IsAdminOrHOEHS, IsAdminOrHOOrAreaEHS
 
 
@@ -336,16 +336,6 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
                 descrizione=desc,
                 created_by=self.request.user,
             )
-            # Notify destination store when a store user moves someone to another store
-            negozio_chi_modifica = negozio_attivo(self.request.user)
-            if opera_per_negozio(self.request.user) and new_store and new_store != negozio_chi_modifica:
-                NotificaTrasferimento.objects.create(
-                    utente_trasferito=instance,
-                    store_origine=negozio_chi_modifica,
-                    store_destinazione=new_store,
-                    snap_nome_utente=f'{instance.cognome} {instance.nome}',
-                    snap_nome_store_origine=old_store_nome or (negozio_chi_modifica.nome if negozio_chi_modifica else ''),
-                )
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
@@ -952,42 +942,6 @@ class AccountBadgeView(APIView):
             eliminazioni = eliminazioni.filter(target_user__livello_accesso__in=LIVELLI_GESTITI_DA_HO)
         count = creazioni.count() + eliminazioni.count()
         return Response({'count': count})
-
-
-class NotificaTrasferimentoView(APIView):
-    """GET /notifiche-trasferimento/ — notifiche non lette per lo store corrente."""
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        negozio = negozio_attivo(request.user)
-        if not negozio:
-            return Response([])
-        qs = NotificaTrasferimento.objects.filter(
-            store_destinazione=negozio,
-            letta=False,
-            created_at__gt=request.user.created_at,
-        ).order_by('created_at')
-        data = [
-            {
-                'id': n.id,
-                'snap_nome_utente': n.snap_nome_utente,
-                'snap_nome_store_origine': n.snap_nome_store_origine,
-            }
-            for n in qs
-        ]
-        return Response(data)
-
-    def patch(self, request, pk):
-        negozio = negozio_attivo(request.user)
-        if not negozio:
-            return Response({'detail': 'Non autorizzato.'}, status=403)
-        try:
-            n = NotificaTrasferimento.objects.get(pk=pk, store_destinazione=negozio)
-        except NotificaTrasferimento.DoesNotExist:
-            return Response({'detail': 'Non trovata.'}, status=404)
-        n.letta = True
-        n.save(update_fields=['letta'])
-        return Response({'ok': True})
 
 
 class UserDocListCreateView(APIView):

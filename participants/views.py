@@ -436,25 +436,3 @@ class RichiestaCancellazioneDetailView(APIView):
         return Response(RichiestaCancellazioneSerializer(richiesta).data)
 
 
-class NotificheView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        user = request.user
-        if not opera_per_negozio(user):
-            return Response([])
-        qs = RichiestaCancellazione.objects.filter(
-            negozio_id=negozio_attivo_id(user),
-            stato__in=('approvata', 'rifiutata'),
-            notifica_letta=False,
-        )
-        return Response(RichiestaCancellazioneSerializer(qs, many=True).data)
-
-    def post(self, request):
-        user = request.user
-        if opera_per_negozio(user):
-            RichiestaCancellazione.objects.filter(
-                negozio_id=negozio_attivo_id(user),
-                notifica_letta=False,
-            ).update(notifica_letta=True)
-        return Response({'ok': True})

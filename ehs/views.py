@@ -24,17 +24,12 @@ from users.permissions import IsAdmin, IsAdminEHS, IsAdminOrHOEHS
 
 from . import services
 from .models import (
-    EHSAvviso,
     EHSConfigurazione,
     EHSCorso,
     EHSEsportazioneDocumenti,
     EHSFormazione,
     EHSMansione,
-    EHSNotificaDataProposta,
     EHSNotificaNuovaRichiesta,
-    EHSNotificaScadenza,
-    EHSNotificaSessioneConfermata,
-    EHSNotificaSessioneConfermataStore,
     EHSObbligo,
     EHSPartecipante,
     EHSSessione,
@@ -767,149 +762,6 @@ class EHSFornitoreDetailView(APIView):
         return Response(status=204)
 
 
-class EHSNotificaScadenzaView(APIView):
-    """Popup minimale al primo accesso utile dello store destinatario (§8bis):
-    corso, nome utente, data scadenza — generate dal job giornaliero (step 7)."""
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        # Popup disattivati (anche quelli già generati e non letti).
-        return Response([])
-        user = request.user
-        if negozio_attivo(user) is None:
-            return Response([])
-        qs = EHSNotificaScadenza.objects.filter(
-            negozio_destinatario=negozio_attivo(user), letta=False
-        ).select_related(
-            'formazione__utente', 'formazione__corso', 'partecipante__utente', 'partecipante__sessione__corso',
-        ).order_by('creata_il')
-        risultato = []
-        for n in qs:
-            if n.formazione:
-                corso, utente, scadenza = n.formazione.corso, n.formazione.utente, n.formazione.scadenza
-            else:  # notifiche generate prima del registro formazioni
-                corso, utente, scadenza = n.partecipante.sessione.corso, n.partecipante.utente, n.partecipante.scadenza_formazione
-            risultato.append({
-                'id': n.id, 'corso_nome': corso.nome, 'utente_nome': utente.nome_completo,
-                'scadenza_formazione': scadenza,
-            })
-        return Response(risultato)
-
-    def patch(self, request, pk):
-        try:
-            n = EHSNotificaScadenza.objects.get(pk=pk, negozio_destinatario=negozio_attivo(request.user))
-        except EHSNotificaScadenza.DoesNotExist:
-            return Response(status=404)
-        n.letta = True
-        n.letta_il = timezone.now()
-        n.save()
-        return Response({'ok': True})
-
-
-class EHSNotificaSessioneConfermataView(APIView):
-    """Popup sulla home del fornitore quando una sua sessione viene confermata."""
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        # Popup disattivati (anche quelli già generati e non letti).
-        return Response([])
-        user = request.user
-        if user.livello_accesso != 'fornitore':
-            return Response([])
-        qs = EHSNotificaSessioneConfermata.objects.filter(
-            fornitore=user, letta=False
-        ).select_related('sessione__corso', 'sessione__negozio').order_by('creata_il')
-        return Response([
-            {
-                'id': n.id,
-                'corso_nome': n.sessione.corso.nome,
-                'negozio_nome': str(n.sessione.negozio),
-                'data_confermata': n.sessione.data_confermata,
-            }
-            for n in qs
-        ])
-
-    def patch(self, request, pk):
-        try:
-            n = EHSNotificaSessioneConfermata.objects.get(pk=pk, fornitore=request.user)
-        except EHSNotificaSessioneConfermata.DoesNotExist:
-            return Response(status=404)
-        n.letta = True
-        n.save(update_fields=['letta'])
-        return Response({'ok': True})
-
-
-class EHSNotificaSessioneConfermataStoreView(APIView):
-    """Popup sulla home dello store quando una sua sessione viene confermata
-    dall'accettazione del fornitore (contro-proposta accettata)."""
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        # Popup disattivati (anche quelli già generati e non letti).
-        return Response([])
-        user = request.user
-        if negozio_attivo(user) is None:
-            return Response([])
-        qs = EHSNotificaSessioneConfermataStore.objects.filter(
-            negozio_destinatario=negozio_attivo(user), letta=False
-        ).select_related('sessione__corso', 'sessione__negozio').order_by('creata_il')
-        return Response([
-            {
-                'id': n.id,
-                'corso_nome': n.sessione.corso.nome,
-                'negozio_nome': str(n.sessione.negozio),
-                'data_confermata': n.sessione.data_confermata,
-            }
-            for n in qs
-        ])
-
-    def patch(self, request, pk):
-        try:
-            n = EHSNotificaSessioneConfermataStore.objects.get(pk=pk, negozio_destinatario=negozio_attivo(request.user))
-        except EHSNotificaSessioneConfermataStore.DoesNotExist:
-            return Response(status=404)
-        n.letta = True
-        n.save(update_fields=['letta'])
-        return Response({'ok': True})
-
-
-class EHSNotificaDataPropostaView(APIView):
-    """Popup sulla home dello store quando il fornitore propone (o ripropone) una data."""
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        # Popup disattivati (anche quelli già generati e non letti).
-        return Response([])
-        user = request.user
-        if negozio_attivo(user) is None:
-            return Response([])
-        qs = EHSNotificaDataProposta.objects.filter(
-            negozio_destinatario=negozio_attivo(user), letta=False
-        ).select_related('sessione__corso', 'sessione__negozio', 'sessione__fornitore').order_by('creata_il')
-        return Response([
-            {
-                'id': n.id,
-                'sessione_id': n.sessione_id,
-                'corso_nome': n.sessione.corso.nome,
-                'negozio_nome': str(n.sessione.negozio),
-                'data_proposta': n.sessione.data_proposta,
-                'fornitore_nome': (
-                    n.sessione.fornitore.fornitore_ragione_sociale or n.sessione.fornitore.nome_completo
-                ) if n.sessione.fornitore else None,
-            }
-            for n in qs
-        ])
-
-    def patch(self, request, pk):
-        try:
-            n = EHSNotificaDataProposta.objects.get(pk=pk, negozio_destinatario=negozio_attivo(request.user))
-        except EHSNotificaDataProposta.DoesNotExist:
-            return Response(status=404)
-        n.letta = True
-        n.save(update_fields=['letta'])
-        return Response({'ok': True})
-
-
 class EHSNotificaNuovaRichiestaView(APIView):
     """Popup + pallino sulla home del fornitore quando gli arriva una nuova richiesta."""
     permission_classes = [IsAuthenticated]
@@ -1294,35 +1146,6 @@ class EHSCercaFormazioniView(APIView):
                 'mio_negozio': opera_per_negozio(user) and s.negozio_id == negozio_attivo_id(user),
             })
         return Response(risultato)
-
-
-class EHSAvvisoView(APIView):
-    """GET /ehs/avvisi/ — avvisi non letti (minimo partecipanti, annullamenti automatici):
-    lo store riceve quelli del proprio negozio, fornitore ed EHS Admin i propri.
-    PATCH /ehs/avvisi/<pk>/ — segna come letto."""
-    permission_classes = [IsAuthenticated]
-
-    def _qs(self, user):
-        from django.db.models import Q
-        filtro = Q(utente=user)
-        if opera_per_negozio(user) and negozio_attivo_id(user):
-            filtro |= Q(negozio_id=negozio_attivo_id(user))
-        return EHSAvviso.objects.filter(filtro, letta=False).select_related('sessione__corso', 'sessione__negozio')
-
-    def get(self, request):
-        # Popup disattivati (anche quelli già generati e non letti).
-        return Response([])
-        return Response([
-            {'id': a.id, 'tipo': a.tipo, 'testo': a.testo, 'sessione_id': a.sessione_id,
-             'corso_nome': a.sessione.corso.nome, 'negozio_nome': a.sessione.negozio.nome, 'creata_il': a.creata_il}
-            for a in self._qs(request.user)
-        ])
-
-    def patch(self, request, pk):
-        avviso = get_object_or_404(self._qs(request.user), pk=pk)
-        avviso.letta = True
-        avviso.save(update_fields=['letta'])
-        return Response({'ok': True})
 
 
 class EHSStatsView(APIView):

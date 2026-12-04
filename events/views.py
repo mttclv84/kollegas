@@ -204,48 +204,6 @@ class EventoListCreateView(generics.ListCreateAPIView):
                 comuni = {campo: getattr(evento, campo) for campo in CAMPI_COMUNI}
                 for giornata in giornate:
                     Evento.objects.create(edizione=evento.edizione, created_by=self.request.user, **comuni, **giornata)
-        actor = self.request.user
-        if actor.livello_accesso in ('admin', 'admin_ehs', 'ho'):
-            evento = serializer.instance
-            location = evento.location_store.nome if evento.location_store else evento.location_esterna or '—'
-            notifica = NotificaEvento.objects.create(
-                snap_attivita_nome=evento.attivita.nome,
-                snap_data=evento.data,
-                snap_location=location,
-                snap_creato_da=f'{actor.cognome} {actor.nome}',
-            )
-            notifica.letta_da.add(actor)
-
-
-class NotificaEventoView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        if request.user.livello_accesso not in ('store', 'pc', 'pcbp', 'ho', 'admin', 'admin_ehs'):
-            return Response([])
-        qs = NotificaEvento.objects.exclude(letta_da=request.user).filter(
-            created_at__gt=request.user.created_at
-        ).order_by('created_at')
-        return Response([
-            {
-                'id': n.id,
-                'tipo': n.tipo,
-                'snap_attivita_nome': n.snap_attivita_nome,
-                'snap_data': str(n.snap_data),
-                'snap_location': n.snap_location,
-                'snap_creato_da': n.snap_creato_da,
-                'snap_motivazione': n.snap_motivazione,
-            }
-            for n in qs
-        ])
-
-    def patch(self, request, pk):
-        try:
-            n = NotificaEvento.objects.get(pk=pk)
-        except NotificaEvento.DoesNotExist:
-            return Response({'detail': 'Non trovata.'}, status=404)
-        n.letta_da.add(request.user)
-        return Response({'ok': True})
 
 
 class EventoDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -305,6 +263,7 @@ class EventoDetailView(generics.RetrieveUpdateDestroyAPIView):
         if not motivazione:
             return Response({'detail': 'La motivazione è obbligatoria per annullare un evento.'}, status=400)
         location = instance.location_store.nome if instance.location_store else instance.location_esterna or '—'
+        # Resta come storico degli annullamenti: è l'unico posto in cui si salva la motivazione.
         notifica = NotificaEvento.objects.create(
             tipo='annullata',
             snap_attivita_nome=instance.attivita.nome,

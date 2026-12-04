@@ -173,7 +173,7 @@ CAMPI_NOME_COMPLETO = {
     'area_manager_retail', 'area_bp',
 }
 CAMPI_SVUOTATI = {'telefono', 'docente_telefono', 'contatto_negozio_telefono', 'codice_matricola',
-                  'portale_password', 'raw_password', 'foto'}
+                  'portale_password', 'foto'}
 TIPI_AUDIT_PERSONA = {'utente', 'accesso', 'iscrizione', 'host', 'persona ehs', 'richiesta cancellazione',
                       'formazione ehs svolta'}
 EMAIL = re.compile(r'[\w.+-]+@[\w-]+(\.[\w-]+)+')

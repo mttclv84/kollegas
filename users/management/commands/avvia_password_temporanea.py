@@ -57,7 +57,6 @@ class Command(BaseCommand):
                     user.password_scadenza = scadenza
                     user.save()
                     revoca_sessioni(user)
-            chiaro_utenti = User.objects.exclude(raw_password='').update(raw_password='')
             chiaro_negozi = Store.objects.exclude(portale_password='').update(portale_password='')
             if not options['applica']:
                 transaction.set_rollback(True)
@@ -65,6 +64,6 @@ class Command(BaseCommand):
         for livello, numero in sorted(conteggi.items()):
             self.stdout.write(f'  {livello}: {numero}')
         self.stdout.write(f'Scadenza password comune: {timezone.localtime(scadenza):%d/%m/%Y %H:%M}')
-        self.stdout.write(f'Password in chiaro da cancellare: {chiaro_utenti} utenti, {chiaro_negozi} negozi')
+        self.stdout.write(f'Password in chiaro da cancellare: {chiaro_negozi} negozi')
         esito = 'AVVIATO' if options['applica'] else 'PROVA, nessuna modifica salvata'
         self.stdout.write(self.style.SUCCESS(f'{sum(conteggi.values())} profili — {esito}.'))

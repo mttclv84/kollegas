@@ -186,7 +186,6 @@ class PasswordTemporaneaTest(TestCase):
         self.assertFalse(ok.data['user']['deve_cambiare_password'])
         self.assertEqual(self._client(ok.data['access']).get('/api/stores/').status_code, 200)
         self.utente.refresh_from_db()
-        self.assertEqual(self.utente.raw_password, '')
         self.assertEqual(self._login().status_code, 401)
         self.assertEqual(self._login(password=self.NUOVA).status_code, 200)
 
@@ -323,7 +322,7 @@ class PasswordTemporaneaTest(TestCase):
         from django.core.management import call_command
         from django.core.management.base import CommandError
         User.objects.filter(pk=self.utente.pk).update(password_cambiata_il=None, deve_cambiare_password=False,
-                                                      password_scadenza=None, raw_password='in-chiaro')
+                                                      password_scadenza=None)
         base = User.objects.create_user(email='b@x.it', password='base-pwd', cognome='B', nome='B')
         fatto = User.objects.create_user(email='f@x.it', password='x', cognome='F', nome='F', livello_accesso='ho')
         fatto.imposta_password_personale(self.NUOVA)
@@ -331,13 +330,11 @@ class PasswordTemporaneaTest(TestCase):
         call_command('avvia_password_temporanea', stdout=StringIO())
         self.utente.refresh_from_db()
         self.assertFalse(self.utente.deve_cambiare_password)
-        self.assertEqual(self.utente.raw_password, 'in-chiaro')
         call_command('avvia_password_temporanea', applica=True, stdout=StringIO())
         for u in (self.utente, self.admin, base, fatto):
             u.refresh_from_db()
         self.assertTrue(self.utente.deve_cambiare_password and self.utente.check_password('Comune-Test-9x'))
         self.assertIsNotNone(self.utente.password_scadenza)
-        self.assertEqual(self.utente.raw_password, '')
         self.assertTrue(self.admin.deve_cambiare_password and self.admin.check_password('Admin-Pwd-77'))
         self.assertIsNone(self.admin.password_scadenza)
         self.assertTrue(base.check_password('base-pwd') and not base.deve_cambiare_password)

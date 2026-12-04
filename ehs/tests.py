@@ -522,10 +522,6 @@ class EHSFlussiTest(TestCase):
         self.assertEqual(services.esegui_automatismi_giornalieri(), 0)
         self.assertIsNone(services.esegui_automatismi_giornalieri())  # stesso giorno: non riparte
         self.assertEqual(EHSNotificaScadenza.objects.count(), 0)
-        # anche eventuali popup vecchi non letti non vengono più mostrati
-        f = EHSFormazione.objects.get()
-        EHSNotificaScadenza.objects.create(formazione=f, negozio_destinatario=self.negozio)
-        self.assertEqual(self._client(self.store_user).get('/api/ehs/notifiche-scadenza/').json(), [])
 
     # --- gestione corsi con offerte ---
 
@@ -863,7 +859,6 @@ class EHSRegoleAuleTest(TestCase):
             self.assertEqual(services.controlla_minimo_partecipanti(), (1, 0))
         # nessun popup in app: restano le email
         self.assertFalse(EHSAvviso.objects.exists())
-        self.assertEqual(self._client(self.store_user).get('/api/ehs/avvisi/').json(), [])
         self.assertTrue(any('Minimo partecipanti' in m.subject for m in mail.outbox))
 
         # stesso giorno nessun annullamento, il giorno dopo sì

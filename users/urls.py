@@ -9,7 +9,7 @@ from .views import (
     StatsView, StatsExportView,
     RichiestaCreazionoProfiloListCreateView, RichiestaCreazionoProfiloDetailView,
     RichiestaEliminazioneProfiloListCreateView, RichiestaEliminazioneProfiloDetailView,
-    AccountBadgeView, NextMatricolaView, NotificaTrasferimentoView,
+    AccountBadgeView, NextMatricolaView,
     RichiesteResetPasswordView, RichiestaResetPasswordDetailView, UserResetPasswordView,
 )
 
@@ -40,6 +40,4 @@ urlpatterns = [
     path('richieste-eliminazione/', RichiestaEliminazioneProfiloListCreateView.as_view(), name='richieste-eliminazione'),
     path('richieste-eliminazione/<int:pk>/', RichiestaEliminazioneProfiloDetailView.as_view(), name='richiesta-eliminazione-detail'),
     path('account-badge/', AccountBadgeView.as_view(), name='account-badge'),
-    path('notifiche-trasferimento/', NotificaTrasferimentoView.as_view(), name='notifiche-trasferimento'),
-    path('notifiche-trasferimento/<int:pk>/', NotificaTrasferimentoView.as_view(), name='notifica-trasferimento-detail'),
 ]

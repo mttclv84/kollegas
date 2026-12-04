@@ -87,7 +87,6 @@ class User(AbstractBaseUser, PermissionsMixin):
     foto = models.ImageField(upload_to='foto_utenti/', null=True, blank=True)
     commento_mapping = models.TextField(blank=True)
     long_absence = models.BooleanField(default=False)
-    raw_password = models.CharField(max_length=128, blank=True, default='')
     # Profilo osservatore: vede ciò che vede il suo livello ma non può modificare né esportare nulla.
     sola_lettura = models.BooleanField(default=False)
     # Password temporanea: al primo accesso va sostituita, entro la scadenza.
@@ -147,7 +146,6 @@ class User(AbstractBaseUser, PermissionsMixin):
         """Da sostituire al primo accesso. L'Admin non ha scadenza: è lui a sbloccare gli altri."""
         adesso = timezone.now()
         self.set_password(password)
-        self.raw_password = ''
         self.deve_cambiare_password = True
         self.password_scadenza = None if self.livello_accesso == 'admin' else adesso + timedelta(days=GIORNI_PASSWORD_TEMPORANEA)
         self.password_cambiata_il = adesso
@@ -156,7 +154,6 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def imposta_password_personale(self, password):
         self.set_password(password)
-        self.raw_password = ''
         self.deve_cambiare_password = False
         self.password_scadenza = None
         self.password_cambiata_il = timezone.now()
