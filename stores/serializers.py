@@ -25,14 +25,48 @@ class PasswordPortaleNascostaMixin:
 class StoreSerializer(PasswordPortaleNascostaMixin, serializers.ModelSerializer):
     cluster = StoreClusterSerializer(read_only=True)
     collaboratori_count = serializers.SerializerMethodField()
+    # Email del profilo People&Culture del negozio (sm<codice>@primark.it): si gestisce da qui.
+    # Vuota = non si cambia nulla (alla creazione vale sm<codice>@primark.it).
+    email_pc = serializers.EmailField(write_only=True, required=False, allow_blank=True)
 
     class Meta:
         model = Store
-        fields = ['id', 'codice_store', 'nome', 'comune', 'provincia', 'indirizzo', 'email_store', 'portale_password', 'is_active', 'cluster', 'collaboratori_count', 'created_at']
+        fields = ['id', 'codice_store', 'nome', 'comune', 'provincia', 'indirizzo', 'email_store', 'portale_password', 'is_active', 'cluster', 'collaboratori_count', 'created_at', 'email_pc']
         read_only_fields = ['created_at']
 
     def get_collaboratori_count(self, obj):
         return obj.collaboratori.filter(is_active=True).count()
+
+    def validate_email_pc(self, value):
+        from users.models import User
+        from users.negozio import profilo_pc_del_negozio
+        value = (value or '').strip().lower()
+        if not value:
+            return ''
+        attuale = profilo_pc_del_negozio(self.instance) if self.instance else None
+        altri = User.objects.filter(email__iexact=value)
+        if attuale:
+            altri = altri.exclude(pk=attuale.pk)
+        if altri.exists():
+            raise serializers.ValidationError('Questa email è già usata da un altro profilo.')
+        return value
+
+    def create(self, validated_data):
+        self.email_pc = validated_data.pop('email_pc', '')
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        self.email_pc = validated_data.pop('email_pc', '')
+        return super().update(instance, validated_data)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        if request and getattr(request.user, 'livello_accesso', None) == 'admin':
+            from users.negozio import profilo_pc_del_negozio
+            pc = profilo_pc_del_negozio(instance)
+            data['email_pc'] = pc.email if pc else ''
+        return data
 
 
 class StoreListSerializer(PasswordPortaleNascostaMixin, serializers.ModelSerializer):
@@ -52,11 +86,10 @@ class StoreListSerializer(PasswordPortaleNascostaMixin, serializers.ModelSeriali
         request = self.context.get('request')
         if request and getattr(request.user, 'livello_accesso', None) == 'admin':
             from users.models import User
-            from users.negozio import e_profilo_del_negozio
+            from users.negozio import e_profilo_del_negozio, profilo_pc_del_negozio
             profilo_store = next((u for u in User.objects.filter(livello_accesso='store', store=instance, is_active=True)
                                   .select_related('store') if e_profilo_del_negozio(u)), None)
-            codice = (instance.codice_store or '').strip()
-            sm = User.objects.filter(email__iexact=f'sm{codice}@primark.it', livello_accesso='pc').first() if codice else None
+            sm = profilo_pc_del_negozio(instance)
             data['profilo_store'] = {'id': profilo_store.id, 'email': profilo_store.email} if profilo_store else None
             data['profilo_sm'] = {'id': sm.id, 'email': sm.email, 'attivo': sm.is_active} if sm else None
         return data

@@ -1,7 +1,8 @@
 """Profili che lavorano "come un negozio".
 
 Lo Store lavora sempre sul proprio negozio. Il People&Culture (livello 'pc', account di
-negozio sm<codice>) e il P&C BP (livello 'pcbp', persona) gestiscono uno o più negozi e ne sceglie uno alla volta: il frontend lo indica nell'header
+negozio sm<codice>) è legato a un solo negozio, gestito da Gestione Store. Il P&C BP
+(livello 'pcbp', persona) gestisce uno o più negozi e ne sceglie uno alla volta: il frontend lo indica nell'header
 X-Negozio, e qui si accetta solo se è davvero tra i suoi negozi (altrimenti vale il
 primo in ordine alfabetico). Per tutto il resto il P&C fa esattamente ciò che fa lo Store.
 """
@@ -65,3 +66,10 @@ def e_profilo_del_negozio(user):
         return False
     email_negozio = (negozio.email_store or '').strip().lower()
     return bool(email_negozio and user.email.lower() == email_negozio) or (user.cognome == negozio.nome and not user.nome)
+
+
+def profilo_pc_del_negozio(store):
+    """Il profilo People&Culture del negozio (uno per negozio, gestito da Gestione Store)."""
+    from .models import User
+    return (User.objects.filter(livello_accesso='pc', store=store)
+            .order_by('-is_active', 'id').first())

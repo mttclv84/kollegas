@@ -155,6 +155,12 @@ class UserDetailSerializer(serializers.ModelSerializer):
         read_only_fields = ['created_at', 'updated_at', 'deve_cambiare_password', 'password_scadenza']
         extra_kwargs = {'negozi_gestiti': {'required': False}}
 
+    def validate_livello_accesso(self, value):
+        # Il People&Culture è il profilo di un negozio: lo crea e lo modifica Gestione Store.
+        if value == 'pc' and (self.instance is None or self.instance.livello_accesso != 'pc'):
+            raise serializers.ValidationError('Il profilo People&Culture del negozio si crea da Gestione Store.')
+        return value
+
     def _solo_admin_negozi(self, validated_data):
         """I negozi del People&Culture li assegna solo l'Admin."""
         if 'negozi_gestiti' not in validated_data:

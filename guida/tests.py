@@ -28,7 +28,7 @@ class GuidaTest(TestCase):
         self.assertEqual(len(titoli), 9)
         store = self._client('store').get('/api/guida/').json()
         self.assertEqual((len(store), store[2]['titolo']), (12, 'Iscrivere le persone a una formazione'))
-        self.assertEqual(store[-1]['titolo'], 'People&Culture e P&C BP: lavorare su più negozi')
+        self.assertEqual(store[-1]['titolo'], 'P&C BP: lavorare su più negozi')
         self.assertIn('**P&C BP**', store[-1]['contenuto'])
         titoli_store = [x['titolo'] for x in store]
         self.assertEqual(titoli_store[titoli_store.index('Panel Formazione EHS') + 1], 'EHS: registrare una formazione già svolta')

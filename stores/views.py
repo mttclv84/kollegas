@@ -41,35 +41,36 @@ def _email_profilo_pc(store):
     return f'sm{codice}@primark.it' if codice.isdigit() else None
 
 
-def _crea_profilo_pc(store):
-    """Nuovo negozio: crea anche il profilo People&Culture sm<codice>@primark.it, che
-    gestisce il negozio. Senza password: l'Admin la genera con Reset password.
-    Se l'email esiste già non tocca nulla."""
+def _salva_profilo_pc(store, email='', nuovo_negozio=False):
+    """Il profilo People&Culture del negozio (uno solo, legato solo a questo negozio).
+    - c'è già: se arriva un'email diversa la si aggiorna; nome e negozio seguono il negozio;
+    - non c'è: lo si crea con l'email indicata o, solo per un negozio nuovo, sm<codice>@primark.it
+      (modificando un negozio senza profilo, es. il Regional Office, non se ne crea uno da solo).
+      Senza password: l'Admin la genera con Reset password. Un'email già usata non si tocca."""
     from users.models import User
-    email = _email_profilo_pc(store)
-    if not email or User.objects.filter(email__iexact=email).exists():
-        return
-    user = User(email=email, cognome=f'SM{store.codice_store.strip()}', nome=store.nome,
-                livello_accesso='pc', store=store, sesso='NS')
-    user.set_unusable_password()
-    user.save()
+    from users.negozio import profilo_pc_del_negozio
+    user = profilo_pc_del_negozio(store)
+    if user is None:
+        email = email or (_email_profilo_pc(store) if nuovo_negozio else None)
+        if not email or User.objects.filter(email__iexact=email).exists():
+            return
+        codice = (store.codice_store or '').strip()
+        user = User(email=email, cognome=f'SM{codice}' if codice else 'People&Culture', nome=store.nome,
+                    livello_accesso='pc', store=store, sesso='NS')
+        user.set_unusable_password()
+        user.save()
+    else:
+        if email:
+            user.email = email
+        user.nome = store.nome
+        user.save(update_fields=['email', 'nome'])
     user.negozi_gestiti.set([store])
 
 
-def _allinea_nome_profilo_pc(store):
-    """Il nome del profilo sm<codice> segue il nome del negozio."""
-    from users.models import User
-    email = _email_profilo_pc(store)
-    if email:
-        User.objects.filter(email__iexact=email, livello_accesso='pc', store=store).update(nome=store.nome)
-
-
 def _disattiva_profilo_pc(store):
-    """Negozio disattivato: si disattiva anche il suo profilo sm<codice>."""
+    """Negozio disattivato: si disattiva anche il suo profilo People&Culture."""
     from users.models import User
-    email = _email_profilo_pc(store)
-    if email:
-        User.objects.filter(email__iexact=email, livello_accesso='pc', store=store).update(is_active=False)
+    User.objects.filter(livello_accesso='pc', store=store).update(is_active=False)
 
 
 class StoreListCreateView(generics.ListCreateAPIView):
@@ -91,7 +92,7 @@ class StoreListCreateView(generics.ListCreateAPIView):
     def perform_create(self, serializer):
         store = serializer.save()
         _sync_store_user(store, password=store.portale_password)
-        _crea_profilo_pc(store)
+        _salva_profilo_pc(store, getattr(serializer, 'email_pc', ''), nuovo_negozio=True)
 
 
 class StoreDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -109,7 +110,7 @@ class StoreDetailView(generics.RetrieveUpdateDestroyAPIView):
         store = serializer.save()
         password = self.request.data.get('portale_password')
         _sync_store_user(store, password=password)
-        _allinea_nome_profilo_pc(store)
+        _salva_profilo_pc(store, getattr(serializer, 'email_pc', ''))
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()

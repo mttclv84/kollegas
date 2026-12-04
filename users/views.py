@@ -232,17 +232,24 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
         if self.request.user.livello_accesso == 'ho' and target.livello_accesso not in LIVELLI_GESTITI_DA_HO:
             raise PermissionDenied("HO può modificare o disattivare solo i profili Base: gli altri li gestisce l'Admin.")
 
-    # Il profilo Store del negozio è legato a Gestione Store, che lo riscrive a ogni modifica
-    # del negozio: questi dati si cambiano solo da lì (qui restano password e documenti).
+    # Il profilo Store e il profilo People&Culture del negozio sono legati a Gestione Store,
+    # che li riscrive a ogni modifica del negozio: questi dati si cambiano solo da lì.
     CAMPI_DA_GESTIONE_STORE = ('email', 'cognome', 'nome', 'store', 'livello_accesso', 'is_active')
-    MSG_DA_GESTIONE_STORE = 'Il profilo Store si modifica da Gestione Store (email, nome, negozio e disattivazione).'
+    MSG_DA_GESTIONE_STORE = ('I profili Store e People&Culture del negozio si modificano da Gestione Store '
+                             '(email, nome, negozio e disattivazione).')
+
+    @staticmethod
+    def _gestito_da_store(target):
+        return target.livello_accesso == 'pc' or e_profilo_del_negozio(target)
 
     def perform_update(self, serializer):
         from rest_framework.exceptions import ValidationError
         self._verifica_profilo_protetto(serializer.instance)
-        if e_profilo_del_negozio(serializer.instance):
+        if self._gestito_da_store(serializer.instance):
             cambiati = [c for c in self.CAMPI_DA_GESTIONE_STORE
                         if c in serializer.validated_data and serializer.validated_data[c] != getattr(serializer.instance, c)]
+            if 'negozi_gestiti' in serializer.validated_data and serializer.instance.livello_accesso == 'pc':
+                cambiati.append('negozi_gestiti')  # il People&Culture ha solo il proprio negozio
             if cambiati:
                 raise ValidationError({'detail': self.MSG_DA_GESTIONE_STORE})
         livello_chi_modifica = self.request.user.livello_accesso
@@ -340,7 +347,7 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
         self._verifica_profilo_protetto(instance)
-        if e_profilo_del_negozio(instance):
+        if self._gestito_da_store(instance):
             return Response({'detail': self.MSG_DA_GESTIONE_STORE}, status=status.HTTP_400_BAD_REQUEST)
         instance.is_active = False
         instance.save()

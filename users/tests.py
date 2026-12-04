@@ -597,7 +597,7 @@ class PeopleCultureTest(TestCase):
     def _rendi_pc(self):
         admin = APIClient()
         admin.force_authenticate(self.admin)
-        r = admin.patch(f'/api/users/{self.pc.id}/', {'livello_accesso': 'pc',
+        r = admin.patch(f'/api/users/{self.pc.id}/', {'livello_accesso': 'pcbp',
                                                       'negozi_gestiti': [self.roma.id, self.milano.id]}, format='json')
         self.assertEqual(r.status_code, 200, r.content)
         self.pc.refresh_from_db()
@@ -608,7 +608,7 @@ class PeopleCultureTest(TestCase):
         r = store.patch(f'/api/users/{self.persona_roma.id}/', {'negozi_gestiti': [self.milano.id]}, format='json')
         self.assertEqual(r.status_code, 403)
         self._rendi_pc()
-        self.assertEqual(self.pc.livello_accesso, 'pc')
+        self.assertEqual(self.pc.livello_accesso, 'pcbp')
         self.assertEqual(set(self.pc.negozi_gestiti.all()), {self.roma, self.milano})
         me = self._client(self.pc).get('/api/me/').json()
         self.assertEqual([n['nome'] for n in me['negozi_elenco']], ['Milano', 'Roma'])
@@ -642,7 +642,7 @@ class PeopleCultureTest(TestCase):
         pc_roma = self._client(self.pc, self.roma)
         r = pc_roma.post('/api/richieste-cancellazione/', {'iscrizione': isc.id, 'motivazione': 'malattia'}, format='json')
         self.assertEqual(r.status_code, 201, r.content)
-        self.assertEqual((r.data['richiedente_profilo'], r.data['richiedente_store']), ('People&Culture', 'Roma'))
+        self.assertEqual((r.data['richiedente_profilo'], r.data['richiedente_store']), ('P&C BP', 'Roma'))
         # La vede lo Store di Roma e il P&C su Roma, non il P&C su Milano.
         store = APIClient()
         store.force_authenticate(self.store_roma)
@@ -654,13 +654,14 @@ class PeopleCultureTest(TestCase):
         self.assertEqual(r.status_code, 403)
         r = pc_roma.post('/api/richieste-eliminazione/', {'target_user': self.persona_roma.id}, format='json')
         self.assertEqual(r.status_code, 201, r.content)
-        self.assertEqual((r.data['richiedente_profilo'], r.data['richiedente_store']), ('People&Culture', 'Roma'))
+        self.assertEqual((r.data['richiedente_profilo'], r.data['richiedente_store']), ('P&C BP', 'Roma'))
 
     def test_account_di_servizio_e_creazione_per_negozio(self):
         from io import StringIO
         from django.core.management import call_command
         from ehs.services import persone_monitorate
-        self._rendi_pc()
+        User.objects.filter(pk=self.pc.pk).update(livello_accesso='pc')
+        self.pc.negozi_gestiti.set([self.torino])
         # Come lo Store, il People&Culture non è una persona da formare.
         self.assertNotIn(self.pc, persone_monitorate(self.torino))
         self.assertIn(self.persona_torino, persone_monitorate(self.torino))
@@ -698,3 +699,55 @@ class PeopleCultureTest(TestCase):
         r = bp_milano.post('/api/richieste-cancellazione/', {'iscrizione': isc.id, 'motivazione': 'ferie'}, format='json')
         self.assertEqual(r.status_code, 201, r.content)
         self.assertEqual((r.data['richiedente_profilo'], r.data['richiedente_store']), ('P&C BP', 'Milano'))
+
+
+class PeopleCultureDaGestioneStoreTest(TestCase):
+    """Il People&Culture è il profilo di un solo negozio: si gestisce da Gestione Store,
+    non da Gestione Account."""
+
+    def setUp(self):
+        self.roma = Store.objects.create(codice_store='270', nome='Roma', comune='Roma', provincia='RM', email_store='rm@x.it')
+        self.milano = Store.objects.create(nome='Milano', comune='Milano', provincia='MI', email_store='mi@x.it')
+        self.admin = APIClient()
+        self.admin.force_authenticate(User.objects.create_user(email='a@x.it', password='x', cognome='A', nome='A',
+                                                               livello_accesso='admin'))
+        self.sm = User.objects.create_user(email='sm270@primark.it', password='x', cognome='SM270', nome='Roma',
+                                           livello_accesso='pc', store=self.roma)
+        self.sm.negozi_gestiti.set([self.roma])
+        self.persona = User.objects.create_user(email='p@x.it', password='x', cognome='P', nome='P', store=self.roma)
+
+    def test_gestione_account_non_modifica_il_people_culture(self):
+        r = self.admin.patch(f'/api/users/{self.sm.id}/', {'negozi_gestiti': [self.roma.id, self.milano.id]}, format='json')
+        self.assertEqual(r.status_code, 400)
+        r = self.admin.patch(f'/api/users/{self.sm.id}/', {'email': 'altro@x.it'}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self.admin.delete(f'/api/users/{self.sm.id}/').status_code, 400)
+        r = self.admin.patch(f'/api/users/{self.persona.id}/', {'livello_accesso': 'pc'}, format='json')
+        self.assertEqual(r.status_code, 400)
+        self.sm.refresh_from_db()
+        self.assertEqual((self.sm.email, self.sm.is_active, list(self.sm.negozi_gestiti.all())),
+                         ('sm270@primark.it', True, [self.roma]))
+
+    def test_gestione_store_cambia_la_mail_people_culture(self):
+        r = self.admin.get(f'/api/stores/{self.roma.id}/')
+        self.assertEqual(r.json()['email_pc'], 'sm270@primark.it')
+        r = self.admin.patch(f'/api/stores/{self.roma.id}/', {'email_pc': 'PC.Roma@primark.it'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.sm.refresh_from_db()
+        self.assertEqual(self.sm.email, 'pc.roma@primark.it')
+        # Vuota: non cambia nulla.
+        self.admin.patch(f'/api/stores/{self.roma.id}/', {'email_pc': '', 'nome': 'Roma Est'}, format='json')
+        self.sm.refresh_from_db()
+        self.assertEqual((self.sm.email, self.sm.nome), ('pc.roma@primark.it', 'Roma Est'))
+        # Email di un altro profilo: rifiutata.
+        r = self.admin.patch(f'/api/stores/{self.roma.id}/', {'email_pc': 'p@x.it'}, format='json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_negozio_senza_profilo_lo_crea_solo_se_si_indica_la_mail(self):
+        self.admin.patch(f'/api/stores/{self.milano.id}/', {'comune': 'Milano'}, format='json')
+        self.assertFalse(User.objects.filter(livello_accesso='pc', store=self.milano).exists())
+        r = self.admin.patch(f'/api/stores/{self.milano.id}/', {'email_pc': 'pc.mi@primark.it'}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        pc = User.objects.get(livello_accesso='pc', store=self.milano)
+        self.assertEqual((pc.email, list(pc.negozi_gestiti.all())), ('pc.mi@primark.it', [self.milano]))
+        self.assertFalse(pc.has_usable_password())
