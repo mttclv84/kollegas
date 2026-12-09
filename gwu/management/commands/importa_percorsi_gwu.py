@@ -6,7 +6,8 @@ Regole decise con l'utente (09/12/2026):
 - Chi manca ed è iniziato prima resta solo nello storico della sezione (senza profilo).
 - Non si importano: email personali, motivi di uscita scritti a testo (stanno su SharePoint),
   seniority (la calcola Kollegas) e le colonne Z-AD.
-- Le date di nomina dello storico restano quelle del file.
+- Le date di nomina dello storico restano quelle del file; per chi è ancora in percorso
+  (nomina del file non ancora arrivata) valgono le regole (ultimo giorno del 3°/6° mese).
 - Si può ripetere: la stessa persona con la stessa data di inizio viene aggiornata, non duplicata.
 - Gli automatismi (ruolo, trasferimento) partono solo per i percorsi ancora in corso.
 
@@ -161,7 +162,12 @@ class Command(BaseCommand):
         partenza = self.negozio(r[c['partenza']], n, 'store di partenza')
         destinazione = self.negozio(r[c['destinazione']], n, 'store di destinazione')
         area, flessibile, nota_pref = preferenza(r[c['preferenza']])
-        nomina = data(r[c['nomina']]) or regole.fine_percorso(start, prov)
+        # Storico: la data del file. Chi è ancora in percorso (nomina non ancora arrivata): la regola.
+        nomina_file = data(r[c['nomina']])
+        nomina_regola = regole.fine_percorso(start, prov)
+        nomina = nomina_file if nomina_file and nomina_file <= self.oggi else nomina_regola
+        if nomina_file and nomina != nomina_file:
+            self.conta['date di nomina ricalcolate con la regola'] += 1
         leavers = r[c['leavers']]
         data_uscita = data(leavers)
         if testo(leavers) and not data_uscita:
@@ -226,6 +232,11 @@ class Command(BaseCommand):
                 self.conta[f'automatismo: {azione.split(" ")[0]} -> {azione}'] += 1
             if fatto:
                 self.avvisi.append(f'riga {n}: {cognome} {nome}: {", ".join(fatto)}')
+            if (percorso.store_destinazione and not percorso.trasferimento_applicato
+                    and percorso.esito_finale == 'positivo' and utente.store_id != percorso.store_destinazione_id):
+                self.conta['trasferimenti automatici in arrivo'] += 1
+                self.avvisi.append(f'riga {n}: {cognome} {nome}: passerà a {percorso.store_destinazione.nome} '
+                                   f'il {percorso.scadenza_trasferimento:%d/%m/%Y}')
 
     def ruolo_attuale(self, utente, percorso):
         """Profilo appena creato: il ruolo che ha oggi secondo il suo percorso."""
