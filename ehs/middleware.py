@@ -26,4 +26,10 @@ class AutomatismiGiornalieriMiddleware:
                 # Un errore negli automatismi non deve mai bloccare l'uso di Kollegas.
                 logger.exception('Automatismi EHS giornalieri non riusciti')
                 self.ultimo_giorno = None
+            try:
+                from gwu.services import esegui_automatismi_giornalieri as automatismi_gwu
+                automatismi_gwu()
+            except Exception:
+                logger.exception('Automatismi GWU giornalieri non riusciti')
+                self.ultimo_giorno = None
         return self.get_response(request)

@@ -1,0 +1,140 @@
+from django.conf import settings
+from django.db import models
+
+from . import regole
+
+
+class PercorsoGWU(models.Model):
+    """Una persona in un'edizione del percorso GWU RA-TM (dal file di monitoring di P&C).
+
+    Le persone dello storico che non sono in Kollegas restano qui senza profilo (utente vuoto):
+    nome e cognome si salvano comunque, così lo storico resta completo."""
+
+    PROVENIENZA_CHOICES = [('INT', 'Interno'), ('EST', 'Esterno')]
+    RUOLO_CHOICES = [('TM', 'TM'), ('VM', 'VM')]
+    SESSO_CHOICES = [('M', 'M'), ('F', 'F')]
+    ESITO_CHOICES = [
+        ('positivo', 'Positivo'),
+        ('negativo', 'Negativo'),
+        ('dimesso', 'Dimesso'),
+        ('interruzione', 'Interruzione percorso'),
+        ('pdp', 'Mancato superamento pdp'),
+        ('na', 'Non applicabile'),
+    ]
+    ESITI_NEGATIVI = ('negativo', 'dimesso', 'interruzione', 'pdp')
+    PREFERENZA_CHOICES = [('nord', 'Area Nord'), ('centro_sud', 'Area Centro-Sud'), ('nazionale', 'Nazionale')]
+    CONFERMA_TI_CHOICES = [('da_confermare', 'Da confermare'), ('si', 'Sì'), ('no', 'No'), ('na', 'Non applicabile')]
+    CONFERMA_TRASFERIMENTO_CHOICES = [('si', 'Sì'), ('no', 'No'), ('alto', 'Alto'), ('medio', 'Medio'), ('basso', 'Basso')]
+
+    utente = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                               related_name='percorsi_gwu')
+    cognome = models.CharField(max_length=100)
+    nome = models.CharField(max_length=100)
+    sesso = models.CharField(max_length=1, choices=SESSO_CHOICES, blank=True)
+    fy = models.CharField('FY', max_length=10, blank=True)
+    edizione = models.CharField(max_length=10, blank=True)
+    ruolo_target = models.CharField(max_length=2, choices=RUOLO_CHOICES, default='TM')
+    provenienza = models.CharField(max_length=3, choices=PROVENIENZA_CHOICES)
+    citta_origine = models.CharField(max_length=100, blank=True)
+    citta_residenza = models.CharField(max_length=100, blank=True)
+    store_partenza = models.ForeignKey('stores.Store', null=True, blank=True, on_delete=models.SET_NULL,
+                                       related_name='percorsi_gwu_partenza')
+    data_start = models.DateField()
+    esito_ra = models.CharField('Esito fase RA', max_length=15, choices=ESITO_CHOICES, blank=True)
+    esito_tm_training = models.CharField('Esito TM in training', max_length=15, choices=ESITO_CHOICES, blank=True)
+    preferenza_territoriale = models.CharField(max_length=12, choices=PREFERENZA_CHOICES, blank=True)
+    preferenza_flessibile = models.BooleanField(default=False)
+    preferenza_note = models.CharField(max_length=200, blank=True)
+    store_destinazione = models.ForeignKey('stores.Store', null=True, blank=True, on_delete=models.SET_NULL,
+                                           related_name='percorsi_gwu_destinazione')
+    destinazione_inserita_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                                 on_delete=models.SET_NULL, related_name='+')
+    destinazione_inserita_il = models.DateTimeField(null=True, blank=True)
+    nso = models.BooleanField('NSO', null=True, blank=True)
+    # Calcolata dalle regole alla creazione; per lo storico vale la data del file.
+    data_nomina = models.DateField()
+    conferma_trasferimento = models.CharField(max_length=6, choices=CONFERMA_TRASFERIMENTO_CHOICES, blank=True)
+    conferma_ti = models.CharField('Conferma TI', max_length=15, choices=CONFERMA_TI_CHOICES, blank=True)
+    rinuncia_ti = models.BooleanField('Rinuncia conferma TI', null=True, blank=True)
+    attivo_dopo_nomina = models.BooleanField(null=True, blank=True)
+    data_uscita = models.DateField('Data leavers', null=True, blank=True)
+    note = models.TextField(blank=True)
+
+    # Richiesta dell'esito ai negozi (Excel o, in futuro, ai P&C BP).
+    feedback_richiesto_il = models.DateField(null=True, blank=True)
+    # Automatismi già eseguiti (ognuno una volta sola).
+    ruolo_inizio_applicato = models.BooleanField(default=False)
+    esito_applicato = models.BooleanField(default=False)
+    trasferimento_applicato = models.BooleanField(default=False)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Percorso GWU RA-TM'
+        verbose_name_plural = 'Percorsi GWU RA-TM'
+        ordering = ['-data_start', 'cognome', 'nome']
+
+    def __str__(self):
+        return f'{self.cognome} {self.nome} ({self.edizione})'
+
+    # --- Calendario ---
+    @property
+    def fine_percorso_calcolata(self):
+        return regole.fine_percorso(self.data_start, self.provenienza)
+
+    @property
+    def data_richiesta_feedback(self):
+        return regole.data_richiesta_feedback(self.data_nomina)
+
+    @property
+    def scadenza_trasferimento(self):
+        return regole.scadenza_trasferimento(self.data_nomina)
+
+    # --- Esiti ---
+    @property
+    def esito_negativo(self):
+        return self.esito_ra in self.ESITI_NEGATIVI or self.esito_tm_training in self.ESITI_NEGATIVI
+
+    @property
+    def esito_finale(self):
+        """'positivo', uno degli esiti negativi, o '' se non ancora deciso."""
+        if self.esito_ra in self.ESITI_NEGATIVI:
+            return self.esito_ra
+        if self.esito_tm_training in self.ESITI_NEGATIVI:
+            return self.esito_tm_training
+        if self.esito_tm_training == 'positivo' and (self.provenienza == 'INT' or self.esito_ra == 'positivo'):
+            return 'positivo'
+        return ''
+
+    def fase(self, oggi):
+        """'ra', 'tm_training', 'nominato', 'uscito', 'futuro' o 'da_decidere' (percorso finito senza esito)."""
+        if self.esito_negativo:
+            return 'uscito'
+        if oggi < self.data_start:
+            return 'futuro'
+        if oggi >= self.data_nomina:
+            return 'nominato' if self.esito_finale == 'positivo' else 'da_decidere'
+        if oggi < regole.inizio_tm_training(self.data_start, self.provenienza):
+            return 'ra'
+        return 'tm_training'
+
+    def seniority_mesi(self, oggi):
+        """Mesi da TM di ruolo (fino all'uscita, se c'è)."""
+        if self.esito_finale != 'positivo' or oggi < self.data_nomina:
+            return None
+        return regole.mesi_tra(self.data_nomina, min(self.data_uscita or oggi, oggi))
+
+
+class ConfigurazioneGWU(models.Model):
+    """Impostazioni della sezione (una sola riga)."""
+    link_sharepoint = models.URLField('Cartella SharePoint motivi uscita', max_length=500, blank=True)
+    ultimo_controllo_giornaliero = models.DateField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = 'Configurazione GWU'
+
+    @classmethod
+    def get(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj

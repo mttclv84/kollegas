@@ -1,0 +1,136 @@
+"""Automatismi del percorso GWU RA-TM. Ognuno vale una volta sola per percorso (flag sul
+modello) e lascia una traccia nel Percorso di crescita della persona (Development).
+
+- Inizio percorso: ruolo "GWU RA-TM".
+- Esito negativo (negativo, dimesso, interruzione, pdp): torna "Retail Assistant".
+  Il profilo NON si disattiva.
+- Nomina (ultimo giorno del 3°/6° mese) con esito positivo: "Team Manager"
+  ("Team Visual Manager" per i VM).
+- Scadenza del trasferimento (nomina + 1 mese + 1 giorno): passa al negozio di destinazione.
+
+Non c'è uno schedulatore: girano alla prima richiesta API del giorno (vedi ehs.middleware)
+e subito dopo ogni modifica di un percorso."""
+import logging
+
+from django.db import transaction
+from django.utils import timezone
+
+from users.models import PercorsoCrescita, Role
+
+from .models import ConfigurazioneGWU, PercorsoGWU
+
+logger = logging.getLogger(__name__)
+
+RUOLO_PERCORSO = 'GWU RA-TM'
+RUOLO_USCITA = 'Retail Assistant'
+RUOLO_NOMINA = {'TM': 'Team Manager', 'VM': 'Team Visual Manager'}
+
+
+def _ruolo(nome):
+    return Role.objects.get_or_create(nome=nome)[0]
+
+
+def _traccia(utente, data, tipo, descrizione, autore=None):
+    PercorsoCrescita.objects.create(
+        user=utente, data=data, tipo_evento=tipo, descrizione=descrizione,
+        ruolo_nome=utente.ruolo.nome if utente.ruolo_id else '',
+        store_nome=utente.store.nome if utente.store_id else '', created_by=autore)
+
+
+def _cambia_ruolo(utente, nome_ruolo, data, tipo, descrizione, autore):
+    """True se il ruolo è cambiato (solo allora resta la traccia nel Percorso di crescita)."""
+    ruolo = _ruolo(nome_ruolo)
+    if utente.ruolo_id == ruolo.id:
+        return False
+    utente.ruolo = ruolo
+    utente.save(update_fields=['ruolo', 'updated_at'])
+    _traccia(utente, data, tipo, descrizione, autore)
+    return True
+
+
+def applica_automatismi(percorso, oggi=None, autore=None):
+    """Esegue gli automatismi dovuti per un percorso. Restituisce le azioni fatte (testo)."""
+    oggi = oggi or timezone.localdate()
+    utente = percorso.utente
+    if utente is None:
+        return []
+    fatto, aggiornati = [], []
+    etichetta = f'Percorso GWU RA-TM {percorso.edizione}'.strip()
+
+    if not percorso.ruolo_inizio_applicato and percorso.data_start <= oggi and not percorso.esito_negativo \
+            and oggi < percorso.data_nomina:
+        if _cambia_ruolo(utente, RUOLO_PERCORSO, percorso.data_start, 'cambio_ruolo',
+                         f'{etichetta}: inizio percorso ({percorso.get_provenienza_display()})', autore):
+            fatto.append(f'ruolo {RUOLO_PERCORSO}')
+        percorso.ruolo_inizio_applicato = True
+        aggiornati.append('ruolo_inizio_applicato')
+    elif not percorso.ruolo_inizio_applicato and (percorso.esito_negativo or oggi >= percorso.data_nomina):
+        # Percorso già chiuso: il ruolo d'inizio non serve più.
+        percorso.ruolo_inizio_applicato = True
+        aggiornati.append('ruolo_inizio_applicato')
+
+    if not percorso.esito_applicato:
+        esito = percorso.esito_finale
+        if esito and esito != 'positivo':
+            if _cambia_ruolo(utente, RUOLO_USCITA, oggi, 'cambio_ruolo',
+                             f'{etichetta}: esito "{dict(PercorsoGWU.ESITO_CHOICES)[esito]}"', autore):
+                fatto.append(f'ruolo {RUOLO_USCITA}')
+            percorso.esito_applicato = True
+            aggiornati.append('esito_applicato')
+        elif esito == 'positivo' and oggi >= percorso.data_nomina:
+            nome = RUOLO_NOMINA.get(percorso.ruolo_target, RUOLO_NOMINA['TM'])
+            if _cambia_ruolo(utente, nome, percorso.data_nomina, 'promozione',
+                             f'{etichetta}: nomina a {nome} di ruolo', autore):
+                fatto.append(f'ruolo {nome}')
+            percorso.esito_applicato = True
+            aggiornati.append('esito_applicato')
+
+    if (not percorso.trasferimento_applicato and percorso.esito_finale == 'positivo'
+            and percorso.store_destinazione_id and oggi >= percorso.scadenza_trasferimento):
+        if utente.store_id != percorso.store_destinazione_id:
+            utente.store = percorso.store_destinazione
+            utente.save(update_fields=['store', 'updated_at'])
+            _traccia(utente, percorso.scadenza_trasferimento, 'trasferimento',
+                     f'{etichetta}: trasferimento al negozio di destinazione', autore)
+            fatto.append(f'negozio {percorso.store_destinazione.nome}')
+        percorso.trasferimento_applicato = True
+        aggiornati.append('trasferimento_applicato')
+
+    if aggiornati:
+        percorso.save(update_fields=aggiornati + ['updated_at'])
+    return fatto
+
+
+def percorsi_aperti():
+    """Percorsi con almeno un automatismo ancora da fare."""
+    from django.db.models import Q
+    return (PercorsoGWU.objects.filter(utente__isnull=False)
+            .filter(Q(ruolo_inizio_applicato=False) | Q(esito_applicato=False) | Q(trasferimento_applicato=False))
+            .select_related('utente', 'utente__ruolo', 'utente__store', 'store_destinazione'))
+
+
+def esegui_automatismi_giornalieri(oggi=None):
+    oggi = oggi or timezone.localdate()
+    ConfigurazioneGWU.get()
+    vinto = (ConfigurazioneGWU.objects.filter(pk=1).exclude(ultimo_controllo_giornaliero=oggi)
+             .update(ultimo_controllo_giornaliero=oggi))
+    if not vinto:
+        return None
+    azioni = 0
+    for percorso in percorsi_aperti():
+        with transaction.atomic():
+            azioni += len(applica_automatismi(percorso, oggi))
+    logger.info('Automatismi GWU giornalieri: %s azioni', azioni)
+    return azioni
+
+
+def fasi_in_corso(oggi=None):
+    """{id utente: 'ra' | 'tm_training'} per chi oggi è in percorso (per il segnale accanto al nome)."""
+    oggi = oggi or timezone.localdate()
+    risultato = {}
+    qs = PercorsoGWU.objects.filter(utente__isnull=False, data_start__lte=oggi, data_nomina__gt=oggi)
+    for p in qs.only('utente_id', 'data_start', 'data_nomina', 'provenienza', 'esito_ra', 'esito_tm_training'):
+        fase = p.fase(oggi)
+        if fase in ('ra', 'tm_training'):
+            risultato[p.utente_id] = fase
+    return risultato

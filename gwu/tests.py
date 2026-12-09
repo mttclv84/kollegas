@@ -1,0 +1,124 @@
+import datetime
+
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from stores.models import Store
+from users.models import PercorsoCrescita, Role, User
+
+from . import regole
+from .models import PercorsoGWU
+from .services import applica_automatismi, fasi_in_corso
+
+D = datetime.date
+
+
+class RegoleTest(TestCase):
+    def test_esempio_utente(self):
+        # INT dal 7/01: nomina 31/03, richiesta esiti 40 giorni prima, trasferimento entro 01/05.
+        self.assertEqual(regole.fine_percorso(D(2027, 1, 7), 'INT'), D(2027, 3, 31))
+        self.assertEqual(regole.fine_percorso(D(2027, 1, 16), 'INT'), D(2027, 3, 31))
+        self.assertEqual(regole.data_richiesta_feedback(D(2027, 3, 31)), D(2027, 2, 19))
+        self.assertEqual(regole.scadenza_trasferimento(D(2027, 3, 31)), D(2027, 5, 1))
+        # EST: 6 mesi, TM in training dal 4° mese.
+        self.assertEqual(regole.fine_percorso(D(2027, 1, 7), 'EST'), D(2027, 6, 30))
+        self.assertEqual(regole.inizio_tm_training(D(2027, 1, 7), 'EST'), D(2027, 4, 1))
+        self.assertEqual(regole.fine_percorso(D(2026, 11, 2), 'EST'), D(2027, 4, 30))
+
+    def test_mesi(self):
+        self.assertEqual(regole.mese_del_percorso(D(2027, 1, 31), D(2027, 2, 1)), 2)
+        self.assertEqual(regole.mesi_tra(D(2024, 5, 1), D(2024, 11, 30)), 6)
+
+
+class AutomatismiTest(TestCase):
+    def setUp(self):
+        self.s1 = Store.objects.create(nome='Arese', comune='Arese', provincia='MI', codice_store='270', email_store='a@s.it')
+        self.s2 = Store.objects.create(nome='Firenze', comune='Firenze', provincia='FI', codice_store='271', email_store='f@s.it')
+        ra = Role.objects.create(nome='Retail Assistant')
+        self.u = User.objects.create_user(email='p@x.it', password='x', cognome='Rossi', nome='Anna', store=self.s1, ruolo=ra)
+
+    def percorso(self, **kw):
+        dati = dict(utente=self.u, cognome='Rossi', nome='Anna', provenienza='INT', data_start=D(2027, 1, 7),
+                    data_nomina=D(2027, 3, 31), store_partenza=self.s1, esito_ra='na')
+        dati.update(kw)
+        return PercorsoGWU.objects.create(**dati)
+
+    def test_percorso_int_positivo(self):
+        p = self.percorso()
+        applica_automatismi(p, D(2027, 1, 10))
+        self.u.refresh_from_db()
+        self.assertEqual(self.u.ruolo.nome, 'GWU RA-TM')
+        self.assertEqual(fasi_in_corso(D(2027, 1, 10)), {self.u.id: 'tm_training'})
+        p.esito_tm_training = 'positivo'
+        p.store_destinazione = self.s2
+        p.save()
+        applica_automatismi(p, D(2027, 3, 30))
+        self.u.refresh_from_db()
+        self.assertEqual(self.u.ruolo.nome, 'GWU RA-TM')  # nomina non ancora arrivata
+        applica_automatismi(p, D(2027, 3, 31))
+        self.u.refresh_from_db()
+        self.assertEqual(self.u.ruolo.nome, 'Team Manager')
+        self.assertEqual(self.u.store, self.s1)  # trasferimento entro il 1/05
+        applica_automatismi(p, D(2027, 5, 1))
+        self.u.refresh_from_db()
+        self.assertEqual(self.u.store, self.s2)
+        self.assertEqual(PercorsoCrescita.objects.filter(user=self.u).count(), 3)
+        self.assertEqual(applica_automatismi(p, D(2027, 6, 1)), [])  # una volta sola
+
+    def test_est_fasi_e_vm(self):
+        p = self.percorso(provenienza='EST', esito_ra='', data_nomina=D(2027, 6, 30), ruolo_target='VM')
+        self.assertEqual(p.fase(D(2027, 3, 31)), 'ra')
+        self.assertEqual(p.fase(D(2027, 4, 1)), 'tm_training')
+        p.esito_tm_training = 'positivo'
+        self.assertEqual(p.esito_finale, '')  # manca l'esito della fase RA
+        p.esito_ra = 'positivo'
+        p.save()
+        applica_automatismi(p, D(2027, 7, 1))
+        self.u.refresh_from_db()
+        self.assertEqual(self.u.ruolo.nome, 'Team Visual Manager')
+
+    def test_negativo_torna_retail_assistant_e_resta_attivo(self):
+        p = self.percorso()
+        applica_automatismi(p, D(2027, 1, 10))
+        p.esito_tm_training = 'dimesso'
+        p.save()
+        applica_automatismi(p, D(2027, 2, 10))
+        self.u.refresh_from_db()
+        self.assertEqual(self.u.ruolo.nome, 'Retail Assistant')
+        self.assertTrue(self.u.is_active)
+
+
+class PermessiTest(TestCase):
+    def setUp(self):
+        self.store = Store.objects.create(nome='Arese', comune='Arese', provincia='MI', codice_store='270', email_store='a@s.it')
+        self.admin, self.ho, self.area = APIClient(), APIClient(), APIClient()
+        self.admin.force_authenticate(User.objects.create_user(email='a@x.it', password='x', cognome='A', nome='A', livello_accesso='admin'))
+        self.utente_ho = User.objects.create_user(email='h@x.it', password='x', cognome='H', nome='H', livello_accesso='ho')
+        self.ho.force_authenticate(self.utente_ho)
+        self.area.force_authenticate(User.objects.create_user(email='r@x.it', password='x', cognome='R', nome='R', livello_accesso='area'))
+
+    def test_sblocca_e_blocca(self):
+        self.assertEqual(self.ho.get('/api/gwu/percorsi/').status_code, 403)
+        self.assertEqual(self.ho.post(f'/api/gwu/accessi/{self.utente_ho.id}/', {'attivo': True}).status_code, 403)
+        self.assertEqual(self.admin.post(f'/api/gwu/accessi/{self.utente_ho.id}/', {'attivo': True}, format='json').status_code, 200)
+        self.utente_ho.refresh_from_db()  # in Kollegas ogni richiesta rilegge il profilo
+        self.assertEqual(self.ho.get('/api/gwu/percorsi/').status_code, 200)
+        self.admin.post(f'/api/gwu/accessi/{self.utente_ho.id}/', {'attivo': False}, format='json')
+        self.utente_ho.refresh_from_db()
+        self.assertEqual(self.ho.get('/api/gwu/percorsi/').status_code, 403)
+
+    def test_area_solo_destinazioni(self):
+        self.assertEqual(self.area.get('/api/gwu/percorsi/').status_code, 403)
+        self.assertEqual(self.area.get('/api/gwu/destinazioni/').status_code, 200)
+        self.assertEqual(self.area.get('/api/gwu/accesso/').json()['sezione'], False)
+
+    def test_crea_percorso_con_profilo(self):
+        r = self.admin.post('/api/gwu/percorsi/', {
+            'cognome': 'Bianchi', 'nome': 'Luca', 'sesso': 'M', 'provenienza': 'EST', 'data_start': '2027-01-16',
+            'store_partenza': self.store.id, 'crea_profilo': True}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(r.json()['data_nomina'], '2027-06-30')
+        self.assertEqual(r.json()['conferma_ti'], 'da_confermare')
+        utente = User.objects.get(pk=r.json()['utente'])
+        self.assertTrue(utente.email.endswith('@kollegas.it'))
+        self.assertEqual(utente.ruolo.nome, 'GWU RA-TM')

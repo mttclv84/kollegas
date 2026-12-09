@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     'archivio',
     'guida',
     'assistenza',
+    'gwu',
     'django_filters',
 ]
 
