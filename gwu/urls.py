@@ -8,6 +8,7 @@ urlpatterns = [
     path('gwu/percorsi/', views.PercorsoListCreateView.as_view()),
     path('gwu/percorsi/excel/', views.PercorsiExcelView.as_view()),
     path('gwu/percorsi/<int:pk>/', views.PercorsoDetailView.as_view()),
+    path('gwu/percorsi/<int:pk>/crescita/', views.CrescitaView.as_view()),
     path('gwu/feedback/', views.FeedbackView.as_view()),
     path('gwu/feedback/excel/', views.FeedbackExcelView.as_view()),
     path('gwu/destinazioni/', views.DestinazioniView.as_view()),

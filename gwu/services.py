@@ -52,7 +52,8 @@ def applica_automatismi(percorso, oggi=None, autore=None):
     """Esegue gli automatismi dovuti per un percorso. Restituisce le azioni fatte (testo)."""
     oggi = oggi or timezone.localdate()
     utente = percorso.utente
-    if utente is None:
+    # Circuito chiuso: dopo 12 mesi (Storico GWU) il percorso non tocca più l'account.
+    if utente is None or percorso.in_storico(oggi):
         return []
     fatto, aggiornati = [], []
     etichetta = f'Percorso GWU RA-TM {percorso.edizione}'.strip()

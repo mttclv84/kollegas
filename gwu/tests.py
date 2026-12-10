@@ -188,3 +188,33 @@ class AccountTest(TestCase):
         u = User.objects.create_user(email='z@x.it', password='x', cognome='Blu', nome='Eva')
         self.nuovo(cognome='Blu', nome='Eva', utente=u)
         self.assertIn(u.id, utenti_in_percorso_aperto(D(2026, 12, 10)))
+
+
+class CircuitoChiusoTest(TestCase):
+    """Nei 12 mesi si modifica; poi il percorso è sola consultazione e non tocca più l'account."""
+
+    def setUp(self):
+        self.admin = APIClient()
+        self.admin.force_authenticate(User.objects.create_user(email='a@x.it', password='x', cognome='A', nome='A', livello_accesso='admin'))
+        self.u = User.objects.create_user(email='p@x.it', password='x', cognome='Rossi', nome='Ada',
+                                          ruolo=Role.objects.create(nome='Department Manager'))
+        self.vecchio = PercorsoGWU.objects.create(utente=self.u, cognome='Rossi', nome='Ada', provenienza='INT',
+                                                  data_start=D(2024, 5, 8), data_nomina=D(2024, 7, 31),
+                                                  esito_ra='na', esito_tm_training='positivo')
+
+    def test_storico_sola_consultazione(self):
+        self.assertEqual(self.admin.get(f'/api/gwu/percorsi/{self.vecchio.id}/').status_code, 200)
+        r = self.admin.patch(f'/api/gwu/percorsi/{self.vecchio.id}/', {'esito_tm_training': 'negativo'}, format='json')
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(self.admin.delete(f'/api/gwu/percorsi/{self.vecchio.id}/').status_code, 403)
+        self.assertEqual(self.admin.patch(f'/api/gwu/destinazioni/{self.vecchio.id}/', {'nso': True}, format='json').status_code, 403)
+
+    def test_il_profilo_prosegue_da_solo(self):
+        # Cresciuto dopo il percorso (da Gestione Account): il percorso chiuso non lo riporta indietro.
+        self.assertEqual(applica_automatismi(self.vecchio), [])
+        self.u.refresh_from_db()
+        self.assertEqual(self.u.ruolo.nome, 'Department Manager')
+        PercorsoCrescita.objects.create(user=self.u, data=D(2025, 9, 1), tipo_evento='promozione', ruolo_nome='Department Manager')
+        dati = self.admin.get(f'/api/gwu/percorsi/{self.vecchio.id}/crescita/').json()
+        self.assertEqual(dati['profilo']['ruolo'], 'Department Manager')
+        self.assertEqual(len(dati['eventi']), 1)

@@ -120,9 +120,9 @@ class PercorsoGWU(models.Model):
         return 'tm_training'
 
     def aperto(self, oggi):
-        """Il percorso è ancora in corso: dall'inizio fino al trasferimento nel negozio di destinazione.
-        Chiusi (Storico GWU): chi è uscito e chi, nominato, ha già completato il trasferimento."""
-        if self.esito_negativo:
+        """Il percorso guida ancora l'account: dall'inizio fino al trasferimento nel negozio di destinazione,
+        e comunque mai oltre i 12 mesi (poi il profilo prosegue come tutti gli altri)."""
+        if self.esito_negativo or self.in_storico(oggi):
             return False
         return not (self.fase(oggi) == 'nominato' and self.trasferimento_applicato)
 

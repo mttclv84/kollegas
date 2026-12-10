@@ -127,12 +127,27 @@ class PercorsoListCreateView(generics.ListCreateAPIView):
         applica_automatismi(percorso, autore=self.request.user)
 
 
+MESSAGGIO_STORICO = 'Percorso nello Storico GWU (oltre 12 mesi dall\'inizio): sola consultazione.'
+
+
+def blocca_se_storico(percorso):
+    """Circuito chiuso: i percorsi si modificano solo nei 12 mesi; poi sono sola consultazione."""
+    if percorso.in_storico(timezone.localdate()):
+        raise PermissionDenied(MESSAGGIO_STORICO)
+
+
 class PercorsoDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [AccessoSezione]
     serializer_class = PercorsoGWUSerializer
 
     def get_queryset(self):
         return _queryset()
+
+    def get_object(self):
+        percorso = super().get_object()
+        if self.request.method not in ('GET', 'HEAD', 'OPTIONS'):
+            blocca_se_storico(percorso)
+        return percorso
 
     @transaction.atomic
     def perform_update(self, serializer):
@@ -169,7 +184,7 @@ def da_chiedere_feedback(oggi=None):
     oggi = oggi or timezone.localdate()
     risultato = []
     for p in _queryset().filter(data_start__lte=oggi, data_nomina__gte=oggi - timezone.timedelta(days=60)):
-        if not p.esito_finale and not p.esito_negativo and oggi >= p.data_richiesta_feedback:
+        if not p.esito_finale and not p.esito_negativo and oggi >= p.data_richiesta_feedback and not p.in_storico(oggi):
             risultato.append(p)
     return sorted(risultato, key=lambda p: (p.data_nomina, p.store_partenza.nome if p.store_partenza else '',
                                             p.cognome))
@@ -199,12 +214,10 @@ class FeedbackExcelView(APIView):
 
 def da_destinare():
     """Esito positivo e trasferimento non ancora fatto."""
-    return [p for p in _queryset().filter(trasferimento_applicato=False, data_uscita__isnull=True)
-            .exclude(esito_tm_training__in=PercorsoGWU.ESITI_NEGATIVI)
-            .exclude(esito_ra__in=PercorsoGWU.ESITI_NEGATIVI)
-            .filter(esito_tm_training='positivo')
-            .order_by('data_nomina', 'cognome')
-            if p.esito_finale == 'positivo' and p.utente_id]
+    oggi = timezone.localdate()
+    return [p for p in _queryset().filter(trasferimento_applicato=False, data_uscita__isnull=True,
+                                          esito_tm_training='positivo').order_by('data_nomina', 'cognome')
+            if p.esito_finale == 'positivo' and p.utente_id and not p.in_storico(oggi)]
 
 
 class DestinazioniView(APIView):
@@ -223,6 +236,7 @@ class DestinazioneDetailView(APIView):
     @transaction.atomic
     def patch(self, request, pk):
         percorso = get_object_or_404(_queryset(), pk=pk)
+        blocca_se_storico(percorso)
         if percorso.esito_finale != 'positivo' or percorso.trasferimento_applicato:
             raise PermissionDenied('La destinazione si inserisce solo per chi ha esito positivo e non è ancora trasferito.')
         campi = ['updated_at']
@@ -238,6 +252,26 @@ class DestinazioneDetailView(APIView):
         percorso.save(update_fields=campi)
         applica_automatismi(percorso, autore=request.user)
         return Response(DestinazioneSerializer(percorso).data)
+
+
+class CrescitaView(APIView):
+    """GET /gwu/percorsi/<id>/crescita/ — sola lettura: come prosegue il profilo Kollegas (ruoli e
+    negozi registrati da Gestione Account e dal percorso), per lo Storico GWU."""
+    permission_classes = [AccessoSezione]
+
+    def get(self, request, pk):
+        from users.models import PercorsoCrescita
+        percorso = get_object_or_404(_queryset(), pk=pk)
+        u = percorso.utente
+        if u is None:
+            return Response({'profilo': None, 'eventi': []})
+        eventi = PercorsoCrescita.objects.filter(user=u).order_by('data', 'created_at')
+        return Response({
+            'profilo': {'ruolo': u.ruolo.nome if u.ruolo_id else '', 'negozio': u.store.nome if u.store_id else '',
+                        'attivo': u.is_active, 'livello': u.get_livello_accesso_display()},
+            'eventi': [{'data': e.data, 'tipo': e.get_tipo_evento_display(), 'ruolo': e.ruolo_nome,
+                        'negozio': e.store_nome, 'descrizione': e.descrizione} for e in eventi],
+        })
 
 
 class PersoneView(APIView):
