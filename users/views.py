@@ -390,13 +390,20 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
 
 
 class DisattivatIListView(generics.ListAPIView):
-    permission_classes = [IsAdminEHS]
+    # Admin e Admin EHS vedono tutti; store, P&C e P&C BP solo il negozio su cui lavorano (sola lettura).
+    permission_classes = [IsAuthenticated]
     serializer_class = UserListSerializer
     # Tutti, non solo i primi 50: la pagina Account disattivati non sfoglia le pagine.
     pagination_class = None
 
     def get_queryset(self):
-        return User.objects.filter(is_active=False, profilo_ra=self.request.query_params.get('ra') == 'solo').select_related('store', 'ruolo')
+        user = self.request.user
+        qs = User.objects.filter(is_active=False, profilo_ra=self.request.query_params.get('ra') == 'solo').select_related('store', 'ruolo')
+        if user.livello_accesso in ('admin', 'admin_ehs'):
+            return qs
+        if opera_per_negozio(user) and negozio_attivo_id(user):
+            return qs.filter(store_id=negozio_attivo_id(user))
+        return qs.none()
 
 
 class RoleListCreateView(generics.ListCreateAPIView):

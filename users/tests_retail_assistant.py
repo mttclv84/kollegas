@@ -46,3 +46,12 @@ class RetailAssistantTest(TestCase):
         # cambiando ruolo diventa un profilo normale
         u.ruolo = self.tm; u.save()
         u.refresh_from_db(); self.assertFalse(u.profilo_ra)
+
+    def test_disattivati_store_vede_solo_il_suo_negozio(self):
+        User.objects.create_user(email='d1@x.it', password='x', cognome='Uno', nome='U', store=self.s1, is_active=False)
+        User.objects.create_user(email='d2@x.it', password='x', cognome='Due', nome='D', store=self.s2, is_active=False)
+        self.assertEqual([x['cognome'] for x in self.c.get('/api/users/disattivati/').data], ['Uno'])
+        admin = APIClient(); admin.force_authenticate(self.admin)
+        self.assertEqual(len(admin.get('/api/users/disattivati/').data), 2)
+        base = APIClient(); base.force_authenticate(User.objects.get(cognome='Verdi'))
+        self.assertEqual(base.get('/api/users/disattivati/').data, [])
