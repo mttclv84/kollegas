@@ -751,3 +751,51 @@ class PeopleCultureDaGestioneStoreTest(TestCase):
         pc = User.objects.get(livello_accesso='pc', store=self.milano)
         self.assertEqual((pc.email, list(pc.negozi_gestiti.all())), ('pc.mi@primark.it', [self.milano]))
         self.assertFalse(pc.has_usable_password())
+
+
+class VisualizzaComeTest(TestCase):
+    """L'Admin vede Kollegas come un'altra persona, in sola lettura e con traccia nell'Audit Log."""
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+        from stores.models import Store
+        self.s = Store.objects.create(nome='Arese', comune='Arese', provincia='MI', codice_store='270', email_store='a@s.it')
+        self.admin = User.objects.create_user(email='adm@x.it', password='x', cognome='A', nome='A', livello_accesso='admin')
+        self.area = User.objects.create_user(email='area@x.it', password='x', cognome='Area', nome='Uno',
+                                             livello_accesso='area', deve_cambiare_password=True)
+        self.client_admin = APIClient()
+        self.client_admin.force_authenticate(self.admin)
+
+    def test_visualizza_in_sola_lettura(self):
+        from rest_framework.test import APIClient
+        r = self.client_admin.post(f'/api/users/{self.area.id}/visualizza-come/')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertEqual(r.json()['user']['livello_accesso'], 'area')
+        self.assertTrue(AuditLog.objects.filter(actor=self.admin, target_tipo='Visualizza come').exists())
+        come = APIClient()
+        come.credentials(HTTP_AUTHORIZATION=f"Bearer {r.json()['access']}")
+        me = come.get('/api/me/')
+        self.assertEqual(me.status_code, 200)  # anche se la persona deve ancora cambiare password
+        self.assertEqual(me.json()['email'], 'area@x.it')
+        self.assertEqual(come.get('/api/gwu/destinazioni/').status_code, 200)  # vede come un Area
+        self.assertEqual(come.get('/api/gwu/percorsi/').status_code, 403)
+        scrittura = come.post('/api/assistenza/', {'tipo': 'idea', 'testo': 'x'}, format='json')
+        self.assertEqual(scrittura.status_code, 403)
+        self.assertIn('sola lettura', scrittura.json()['detail'])
+        # Non si può aprire una seconda visualizzazione da dentro la prima.
+        self.assertEqual(come.post(f'/api/users/{self.admin.id}/visualizza-come/').status_code, 403)
+
+    def test_solo_admin_e_non_su_admin(self):
+        from rest_framework.test import APIClient
+        altro = APIClient()
+        altro.force_authenticate(self.area)
+        self.assertEqual(altro.post(f'/api/users/{self.admin.id}/visualizza-come/').status_code, 403)
+        self.assertEqual(self.client_admin.post(f'/api/users/{self.admin.id}/visualizza-come/').status_code, 400)
+
+    def test_admin_non_piu_admin_chiude_la_visualizzazione(self):
+        from rest_framework.test import APIClient
+        token = self.client_admin.post(f'/api/users/{self.area.id}/visualizza-come/').json()['access']
+        User.objects.filter(pk=self.admin.pk).update(livello_accesso='ho')
+        come = APIClient()
+        come.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
+        self.assertEqual(come.get('/api/me/').status_code, 401)

@@ -108,13 +108,18 @@ class SolaLetturaMiddleware:
 
     def __call__(self, request):
         path = request.path
-        if not path.startswith('/api/') or path.startswith('/api/auth/') or not self._sola_lettura(request):
+        modo = self._sola_lettura(request) if path.startswith('/api/') and not path.startswith('/api/auth/') else None
+        if not modo:
             return self.get_response(request)
         scrittura = request.method not in ('GET', 'HEAD', 'OPTIONS')
         if not self.CONSENTITI.search(path) and (scrittura or self.EXPORT.search(path)):
             from django.http import JsonResponse
-            return JsonResponse({'detail': 'Profilo in sola lettura: operazione non consentita.'}, status=403)
+            messaggio = ('Stai visualizzando Kollegas come un altro profilo: sola lettura, nessuna modifica.'
+                         if modo == 'visualizza' else 'Profilo in sola lettura: operazione non consentita.')
+            return JsonResponse({'detail': messaggio}, status=403)
         response = self.get_response(request)
+        if modo == 'visualizza':
+            return response  # l'Admin vede i dati veri, solo senza poterli cambiare
         if 'json' in response.get('Content-Type', '') and not getattr(response, 'streaming', False):
             try:
                 dati = anonimizza(json.loads(response.content), host='/api/host' in path)
@@ -126,12 +131,23 @@ class SolaLetturaMiddleware:
 
     @staticmethod
     def _sola_lettura(request):
+        """None, 'ospite' (profilo in sola lettura: dati anonimizzati) o 'visualizza' (Admin che
+        guarda come un'altra persona: dati veri, nessuna scrittura)."""
         from rest_framework_simplejwt.authentication import JWTAuthentication
+        from .accesso import CLAIM_VISUALIZZA_COME
+        autenticatore = JWTAuthentication()
         try:
-            esito = JWTAuthentication().authenticate(request)
+            intestazione = autenticatore.get_header(request)
+            grezzo = autenticatore.get_raw_token(intestazione) if intestazione else None
+            if grezzo is None:
+                return None
+            token = autenticatore.get_validated_token(grezzo)
+            if token.get(CLAIM_VISUALIZZA_COME):
+                return 'visualizza'
+            utente = autenticatore.get_user(token)
         except Exception:
-            return False
-        return bool(esito and esito[0].sola_lettura)
+            return None
+        return 'ospite' if utente.sola_lettura else None
 
 
 class SolaVisioneEHSMiddleware:

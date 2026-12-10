@@ -9,7 +9,7 @@ from .views import (
     StatsView, StatsExportView,
     RichiestaCreazionoProfiloListCreateView, RichiestaCreazionoProfiloDetailView,
     RichiestaEliminazioneProfiloListCreateView, RichiestaEliminazioneProfiloDetailView,
-    AccountBadgeView, NextMatricolaView,
+    AccountBadgeView, NextMatricolaView, VisualizzaComeView,
     RichiesteResetPasswordView, RichiestaResetPasswordDetailView, UserResetPasswordView,
 )
 
@@ -22,6 +22,7 @@ urlpatterns = [
     path('users/audit/adozione/', AdozioneView.as_view(), name='audit-adozione'),
     path('users/audit/download/', RegistraDownloadView.as_view(), name='audit-download'),
     path('users/<int:pk>/', UserDetailView.as_view(), name='user-detail'),
+    path('users/<int:pk>/visualizza-come/', VisualizzaComeView.as_view(), name='visualizza-come'),
     path('users/<int:pk>/reset-password/', UserResetPasswordView.as_view(), name='user-reset-password'),
     path('richieste-reset-password/', RichiesteResetPasswordView.as_view(), name='richieste-reset-password'),
     path('richieste-reset-password/<int:pk>/', RichiestaResetPasswordDetailView.as_view(), name='richiesta-reset-password'),

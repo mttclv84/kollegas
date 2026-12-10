@@ -65,8 +65,12 @@ def gruppi(user, oggi=None):
             'scadenza_trasferimento': scadenza, 'aperto': oggi >= aperto_dal,
             'modificabile': modificabile,
             'puo_bloccare': blocco is None and (sezione or modificabile),
+            # Admin e sezione possono risalvare un blocco già chiuso (diventa il loro "ultimo salvataggio").
+            'puo_risalvare': blocco is not None and sezione,
             'stato': blocco.stato if blocco else 'aperto',
             'bloccato_da': blocco.bloccato_da.nome_completo if blocco and blocco.bloccato_da else '',
+            'bloccato_da_email': blocco.bloccato_da.email if blocco and blocco.bloccato_da else '',
+            'bloccato_da_admin': bool(blocco and blocco.bloccato_da and blocco.bloccato_da.livello_accesso == 'admin'),
             'bloccato_il': blocco.bloccato_il if blocco else None,
             'richiesta_da': blocco.richiesta_da.nome_completo if blocco and blocco.richiesta_da else '',
             'richiesta_il': blocco.richiesta_il if blocco else None,

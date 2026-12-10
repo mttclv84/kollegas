@@ -64,6 +64,11 @@ class AccessoJWTAuthentication(JWTAuthentication):
 
     def authenticate(self, request):
         esito = super().authenticate(request)
+        if esito and getattr(esito[0], 'visualizzato_da', None):
+            # "Visualizza come": l'Admin vede con gli occhi della persona, senza i suoi obblighi di password.
+            from .negozio import HEADER_NEGOZIO, imposta_negozio_attivo
+            imposta_negozio_attivo(esito[0], request.META.get(HEADER_NEGOZIO))
+            return esito
         if esito and esito[0].deve_cambiare_password and not self._consentito(request):
             raise PermissionDenied({'detail': MESSAGGIO_CAMBIO_PASSWORD, 'codice': CODICE_CAMBIO_PASSWORD})
         if esito:
@@ -77,9 +82,37 @@ class AccessoJWTAuthentication(JWTAuthentication):
 
     def get_user(self, validated_token):
         user = super().get_user(validated_token)
+        admin_id = validated_token.get(CLAIM_VISUALIZZA_COME)
+        if admin_id:
+            return self._visualizza_come(user, admin_id)
         if not ha_accesso(user):
             raise AuthenticationFailed(messaggio_senza_accesso(user), code='accesso_negato')
         cambiata = user.password_cambiata_il
         if cambiata and validated_token.get('iat', 0) < int(cambiata.timestamp()):
             raise AuthenticationFailed('Sessione scaduta: accedi di nuovo.', code='sessione_revocata')
         return user
+
+    @staticmethod
+    def _visualizza_come(user, admin_id):
+        """Sessione "Visualizza come" (sola lettura): vale finché chi l'ha aperta è ancora un Admin attivo
+        e la persona è attiva. Il token non riceve mai la sola lettura dal profilo: la impone il middleware."""
+        from .models import User
+        admin = User.objects.filter(pk=admin_id, is_active=True, livello_accesso='admin').first()
+        if admin is None or not user.is_active:
+            raise AuthenticationFailed('Visualizzazione non più valida: torna al tuo profilo.', code='sessione_revocata')
+        user.visualizzato_da = admin
+        return user
+
+
+# Nei token "Visualizza come" c'è l'id dell'Admin che sta guardando.
+CLAIM_VISUALIZZA_COME = 'visualizza_come'
+LIVELLI_NON_VISUALIZZABILI = ('admin',)
+
+
+def token_visualizza_come(admin, persona):
+    """Token per vedere Kollegas come `persona` (sempre in sola lettura)."""
+    from rest_framework_simplejwt.tokens import RefreshToken
+    refresh = RefreshToken.for_user(persona)
+    refresh[CLAIM_VISUALIZZA_COME] = admin.id
+    refresh['livello_accesso'] = persona.livello_accesso
+    return refresh

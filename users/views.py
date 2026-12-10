@@ -13,7 +13,7 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from .accesso import (
-    LIVELLI_SENZA_ACCESSO, genera_password_temporanea, password_comune, password_non_ammessa, revoca_sessioni,
+    LIVELLI_NON_VISUALIZZABILI, LIVELLI_SENZA_ACCESSO, token_visualizza_come, genera_password_temporanea, password_comune, password_non_ammessa, revoca_sessioni,
 )
 from .models import (
     Role, PercorsoCrescita, AuditLog, UserDocument, RichiestaCreazioneProfilo, RichiestaEliminazioneProfilo,
@@ -60,6 +60,32 @@ LIVELLI_GESTITI_DA_HO = ('base',)
 
 class CustomTokenObtainPairView(TokenObtainPairView):
     serializer_class = CustomTokenObtainPairSerializer
+
+
+class VisualizzaComeView(APIView):
+    """POST /users/<id>/visualizza-come/ — solo Admin: apre una sessione in sola lettura per vedere
+    Kollegas esattamente come lo vede quella persona (menu, pagine, dati). Resta nell'Audit Log."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        if request.user.livello_accesso != 'admin' or getattr(request.user, 'visualizzato_da', None):
+            return Response({'detail': "Solo l'Admin può visualizzare Kollegas come un altro profilo."},
+                            status=status.HTTP_403_FORBIDDEN)
+        persona = get_object_or_404(User, pk=pk)
+        if not persona.is_active or persona.livello_accesso in LIVELLI_NON_VISUALIZZABILI:
+            return Response({'detail': 'Si può visualizzare solo un profilo attivo che non sia Admin.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if persona.livello_accesso in LIVELLI_SENZA_ACCESSO:
+            return Response({'detail': "Questo profilo non ha accesso a Kollegas: non c'è niente da visualizzare."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        refresh = token_visualizza_come(request.user, persona)
+        dati = dati_utente_login(persona)
+        dati.update({'deve_cambiare_password': False, 'password_scadenza': None,
+                     'visualizza_come': {'admin_id': request.user.id, 'admin_nome': request.user.nome_completo}})
+        AuditLog.objects.create(actor=request.user, azione='accesso', target_tipo='Visualizza come',
+                                target_id=persona.id, target_repr=persona.nome_completo,
+                                dettaglio=f'Visualizza come {persona.nome_completo} ({persona.get_livello_accesso_display()}), sola lettura')
+        return Response({'access': str(refresh.access_token), 'refresh': str(refresh), 'user': dati})
 
 
 class LogoutView(APIView):

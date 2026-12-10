@@ -263,6 +263,9 @@ class BlocchiDestinazioniTest(TestCase):
             self.assertEqual(self.area.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json').status_code, 200)
             self.assertEqual(self.area.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'nso': True}, format='json').status_code, 403)
             self.assertEqual(self.admin.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'nso': True}, format='json').status_code, 200)
+            self.assertEqual(self.admin.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json').status_code, 200)
+            g = self.dest.gruppi(self.area_u)[0]
+            self.assertTrue(g['bloccato_da_admin'])  # ultimo salvataggio: Admin
             self.area.post('/api/gwu/destinazioni/sblocco/', {'chiave': chiave, 'motivo': 'cambio'}, format='json')
             richieste = self.admin.get('/api/gwu/sblocchi/').json()
             self.assertEqual(richieste[0]['motivo'], 'cambio')
