@@ -221,3 +221,18 @@ def anonimizza(dato, host=False):
         else:
             out[k] = anonimizza(v, host)
     return out
+
+
+class PermissionsPolicyMiddleware:
+    """Aggiunge l'header Permissions-Policy a ogni risposta."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        from django.conf import settings
+        response = self.get_response(request)
+        valore = getattr(settings, 'PERMISSIONS_POLICY', '')
+        if valore and 'Permissions-Policy' not in response:
+            response['Permissions-Policy'] = valore
+        return response

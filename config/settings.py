@@ -45,6 +45,8 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'django.middleware.csp.ContentSecurityPolicyMiddleware',
+    'users.middleware.PermissionsPolicyMiddleware',
     'users.middleware.SolaLetturaMiddleware',
     'users.middleware.SolaVisioneEHSMiddleware',
     'ehs.middleware.AutomatismiGiornalieriMiddleware',
@@ -172,3 +174,29 @@ EHS_EMAIL_ATTESTATI = os.getenv('EHS_EMAIL_ATTESTATI', 'vspampinato@primark.it')
 # Interruttore generale delle email EHS (notifiche e invio documenti): per ora
 # bloccate. Per attivarle impostare EHS_EMAIL_ATTIVE=True (oltre all'SMTP).
 EHS_EMAIL_ATTIVE = os.getenv('EHS_EMAIL_ATTIVE', 'False') == 'True'
+
+
+# ── Header di sicurezza ──
+# Il backend non deve mai essere incorniciato e non usa fotocamera, microfono, posizione, ecc.
+from django.utils.csp import CSP  # noqa: E402
+X_FRAME_OPTIONS = 'DENY'
+SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
+SECURE_CSP = {
+    'default-src': [CSP.SELF],
+    'script-src': [CSP.SELF],
+    'style-src': [CSP.SELF, CSP.UNSAFE_INLINE],
+    'img-src': [CSP.SELF, 'data:'],
+    'font-src': [CSP.SELF, 'data:'],
+    'object-src': [CSP.NONE],
+    'base-uri': [CSP.SELF],
+    'form-action': [CSP.SELF],
+    'frame-ancestors': [CSP.NONE],
+}
+PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()'
+if not DEBUG:
+    # Render termina l'HTTPS davanti all'app: ci fidiamo del suo X-Forwarded-Proto.
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
