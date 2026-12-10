@@ -99,7 +99,7 @@ def righe(percorsi, oggi):
         riga.update(stato_valutazione(p, oggi, blocchi.get((p.edizione, p.provenienza, p.data_nomina))))
         riga['fase'] = p.fase(oggi)
         riga['in_storico'] = p.in_storico(oggi)
-        riga['mese_percorso'] = (regole.mese_del_percorso(p.data_start, oggi)
+        riga['mese_percorso'] = (regole.mese_della_fase(p.provenienza, p.data_start, oggi)
                                  if riga['fase'] in ('ra', 'tm_training') else None)
         dati.append(riga)
     return dati

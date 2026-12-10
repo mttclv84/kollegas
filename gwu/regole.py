@@ -87,3 +87,11 @@ def data_visibilita_destinazioni(data_nomina):
 
 def data_apertura_destinazioni(data_nomina):
     return data_nomina - datetime.timedelta(days=GIORNI_APERTURA_DESTINAZIONI)
+
+
+def mese_della_fase(provenienza, data_start, oggi):
+    """Mese dentro la fase in corso, da 1 a 3: RA 1-3 (EST mesi 1-3), TMT 1-3 (EST mesi 4-6, INT mesi 1-3)."""
+    mese = mese_del_percorso(data_start, oggi)
+    if provenienza == 'EST' and mese > 3:
+        mese -= 3
+    return mese

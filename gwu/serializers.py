@@ -65,7 +65,8 @@ class PercorsoGWUSerializer(serializers.ModelSerializer):
 
     def get_mese_percorso(self, obj):
         fase = obj.fase(self._oggi())
-        return regole.mese_del_percorso(obj.data_start, self._oggi()) if fase in ('ra', 'tm_training') else None
+        return (regole.mese_della_fase(obj.provenienza, obj.data_start, self._oggi())
+                if fase in ('ra', 'tm_training') else None)
 
     def validate(self, attrs):
         provenienza = attrs.get('provenienza', getattr(self.instance, 'provenienza', None))
