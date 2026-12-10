@@ -157,7 +157,8 @@ class Command(BaseCommand):
         return None, len(candidati)
 
     def importa(self, n, r, c):
-        cognome, nome = testo(r[c['cognome']]), testo(r[c['nome']])
+        # Nel file alcuni nomi hanno un asterisco di nota ("Corinna*"): non fa parte del nome.
+        cognome, nome = testo(str(r[c['cognome']] or '').replace('*', '')), testo(str(r[c['nome']] or '').replace('*', ''))
         start = data(r[c['start']])
         prov = testo(r[c['prov']]).upper()
         if not cognome or not start or prov not in ('INT', 'EST'):
