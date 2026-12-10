@@ -1080,7 +1080,7 @@ def opzioni_aula_fornitore(fornitore):
 
 # --- Scadenze ------------------------------------------------------------------
 
-def _ultime_formazioni_con_scadenza(negozio=None):
+def _ultime_formazioni_con_scadenza(negozio=None, ra=None):
     """Per ogni utente attivo e corso, l'ultima formazione registrata (aula, import o
     manuale), se ha una scadenza. Una formazione rinnovata in seguito non conta più."""
     from .models import EHSFormazione
@@ -1091,6 +1091,8 @@ def _ultime_formazioni_con_scadenza(negozio=None):
           .order_by('data'))
     if negozio is not None:
         qs = qs.filter(utente__store=negozio)
+    if ra is not None:  # True: solo Retail Assistant; False: manager e altri ruoli; None: tutti
+        qs = qs.filter(utente__ruolo__nome__in=RUOLI_ESCLUSI_OBBLIGHI) if ra else qs.exclude(utente__ruolo__nome__in=RUOLI_ESCLUSI_OBBLIGHI)
     base = mappa_corsi_base()
     ultime = {}
     for f in qs:
@@ -1099,7 +1101,7 @@ def _ultime_formazioni_con_scadenza(negozio=None):
     return [f for f in ultime.values() if f.scadenza]
 
 
-def scadenze_in_arrivo(negozio=None, giorni=GIORNI_ALERT_SCADENZA):
+def scadenze_in_arrivo(negozio=None, giorni=GIORNI_ALERT_SCADENZA, ra=None):
     """Formazioni (dal registro) con scadenza entro `giorni`, comprese quelle già
     scadute. Il negozio considerato è quello dove l'utente è in forza oggi
     (`User.store`). Ritorna una lista di dict ordinata per giorni mancanti."""
@@ -1107,7 +1109,7 @@ def scadenze_in_arrivo(negozio=None, giorni=GIORNI_ALERT_SCADENZA):
 
     oggi = timezone.now().date()
     soglia = oggi + timedelta(days=giorni)
-    in_scadenza = [f for f in _ultime_formazioni_con_scadenza(negozio) if f.scadenza <= soglia]
+    in_scadenza = [f for f in _ultime_formazioni_con_scadenza(negozio, ra) if f.scadenza <= soglia]
     if not in_scadenza:
         return []
 

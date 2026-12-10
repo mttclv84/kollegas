@@ -926,7 +926,9 @@ class EHSScadenzeView(APIView):
             negozio = get_object_or_404(Store, pk=negozio_id) if negozio_id else None
         else:
             return Response([])
-        return Response(services.scadenze_in_arrivo(negozio=negozio))
+        # ?ra=1 solo Retail Assistant, ?ra=0 manager e altri ruoli; senza: tutti (contatore della scheda)
+        ra = {'1': True, '0': False}.get(request.query_params.get('ra'))
+        return Response(services.scadenze_in_arrivo(negozio=negozio, ra=ra))
 
 
 class EHSConfigurazioneView(APIView):
