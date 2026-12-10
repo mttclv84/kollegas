@@ -240,6 +240,9 @@ class UserListCreateView(generics.ListCreateAPIView):
             raise ValidationError({'livello_accesso': "HO può creare solo profili Base: gli altri li crea l'Admin."})
         if not serializer.validated_data.get('store'):
             raise ValidationError({'store': 'Il workplace è obbligatorio.'})
+        ruolo = serializer.validated_data.get('ruolo')
+        if ruolo and ruolo.nome == 'GWU RA-TM':
+            raise ValidationError({'ruolo': 'I profili GWU RA-TM si creano dalla sezione Percorsi GWU RA-TM.'})
         instance = serializer.save()
         log_audit(self.request.user, 'crea', 'utente', instance,
                   f'Nuovo utente creato: {instance.email}')

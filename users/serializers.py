@@ -253,6 +253,9 @@ class RichiestaCreazionoProfiloSerializer(serializers.ModelSerializer):
         # Nelle nuove richieste il ruolo è obbligatorio: chi approva deve sempre vederlo.
         if self.instance is None and not attrs.get('ruolo'):
             raise serializers.ValidationError({'ruolo': 'Indica il ruolo del nuovo profilo.'})
+        ruolo = attrs.get('ruolo')
+        if self.instance is None and ruolo is not None and getattr(ruolo, 'nome', None) == 'GWU RA-TM':
+            raise serializers.ValidationError({'ruolo': 'I profili GWU RA-TM si creano dalla sezione Percorsi GWU RA-TM.'})
         return attrs
 
 
