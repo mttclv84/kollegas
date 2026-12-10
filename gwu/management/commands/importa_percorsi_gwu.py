@@ -9,7 +9,7 @@ Regole decise con l'utente (09/12/2026):
 - Non si importano: email personali, motivi di uscita scritti a testo (stanno su SharePoint),
   seniority (la calcola Kollegas) e le colonne Z-AD.
 - Le date di nomina dello storico restano quelle del file; per chi è ancora in percorso
-  (nomina del file non ancora arrivata) valgono le regole (ultimo giorno del 3°/6° mese).
+  (nomina del file non ancora arrivata) valgono le regole (1° giorno del mese dopo il 3°/6° mese).
 - Si può ripetere: la stessa persona con la stessa data di inizio viene aggiornata, non duplicata.
 - Gli automatismi (ruolo, trasferimento) partono solo per i percorsi ancora in corso.
 

@@ -4,7 +4,7 @@ Si ragiona a mesi interi: il mese di inizio conta per intero, qualunque sia il g
 (chi parte il 7 o il 16 gennaio ha gennaio come 1° mese).
 - INT: 3 mesi, tutti di TM in training.
 - EST: 6 mesi: 1°-3° fase RA, 4°-6° TM in training.
-La nomina a TM di ruolo cade l'ultimo giorno dell'ultimo mese; 40 giorni prima si chiede
+La nomina a TM di ruolo cade il 1° giorno del mese dopo l'ultimo; 40 giorni prima si chiede
 l'esito ai negozi; il trasferimento nel negozio di destinazione va fatto entro
 nomina + 1 mese + 1 giorno."""
 import calendar
@@ -36,9 +36,9 @@ def aggiungi_mesi(data, mesi):
 
 
 def fine_percorso(data_start, provenienza):
-    """Data di nomina a TM di ruolo: ultimo giorno del 3° (INT) o 6° (EST) mese."""
-    ultimo_mese = aggiungi_mesi(primo_del_mese(data_start), MESI_PERCORSO.get(provenienza, 6) - 1)
-    return ultimo_del_mese(ultimo_mese.year, ultimo_mese.month)
+    """Data di nomina a TM di ruolo: il 1° giorno del mese dopo la fine del percorso
+    (dopo il 3° mese per gli INT, dopo il 6° per gli EST). Regola dell'utente del 10/12/2026."""
+    return aggiungi_mesi(primo_del_mese(data_start), MESI_PERCORSO.get(provenienza, 6))
 
 
 def inizio_tm_training(data_start, provenienza):

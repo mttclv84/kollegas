@@ -15,15 +15,16 @@ D = datetime.date
 
 class RegoleTest(TestCase):
     def test_esempio_utente(self):
-        # INT dal 7/01: nomina 31/03, richiesta esiti 40 giorni prima, trasferimento entro 01/05.
-        self.assertEqual(regole.fine_percorso(D(2027, 1, 7), 'INT'), D(2027, 3, 31))
-        self.assertEqual(regole.fine_percorso(D(2027, 1, 16), 'INT'), D(2027, 3, 31))
-        self.assertEqual(regole.data_richiesta_feedback(D(2027, 3, 31)), D(2027, 2, 19))
-        self.assertEqual(regole.scadenza_trasferimento(D(2027, 3, 31)), D(2027, 5, 1))
+        # INT dal 7/01: nomina il 1° del mese dopo la fine (01/04), richiesta esiti 40 giorni prima,
+        # trasferimento entro nomina + 1 mese + 1 giorno.
+        self.assertEqual(regole.fine_percorso(D(2027, 1, 7), 'INT'), D(2027, 4, 1))
+        self.assertEqual(regole.fine_percorso(D(2027, 1, 16), 'INT'), D(2027, 4, 1))
+        self.assertEqual(regole.data_richiesta_feedback(D(2027, 4, 1)), D(2027, 2, 20))
+        self.assertEqual(regole.scadenza_trasferimento(D(2027, 4, 1)), D(2027, 5, 2))
         # EST: 6 mesi, TM in training dal 4° mese.
-        self.assertEqual(regole.fine_percorso(D(2027, 1, 7), 'EST'), D(2027, 6, 30))
+        self.assertEqual(regole.fine_percorso(D(2027, 1, 7), 'EST'), D(2027, 7, 1))
         self.assertEqual(regole.inizio_tm_training(D(2027, 1, 7), 'EST'), D(2027, 4, 1))
-        self.assertEqual(regole.fine_percorso(D(2026, 11, 2), 'EST'), D(2027, 4, 30))
+        self.assertEqual(regole.fine_percorso(D(2026, 11, 2), 'EST'), D(2027, 5, 1))
 
     def test_storico_dopo_12_mesi(self):
         self.assertEqual(regole.data_ingresso_storico(D(2027, 1, 7)), D(2028, 1, 1))
@@ -126,7 +127,7 @@ class PermessiTest(TestCase):
             'cognome': 'Bianchi', 'nome': 'Luca', 'sesso': 'M', 'provenienza': 'EST', 'data_start': '2027-01-16',
             'store_partenza': self.store.id, 'crea_profilo': True}, format='json')
         self.assertEqual(r.status_code, 201, r.content)
-        self.assertEqual(r.json()['data_nomina'], '2027-06-30')
+        self.assertEqual(r.json()['data_nomina'], '2027-07-01')
         self.assertEqual(r.json()['conferma_ti'], 'da_confermare')
         utente = User.objects.get(pk=r.json()['utente'])
         self.assertTrue(utente.email.endswith('@kollegas.it'))
@@ -329,6 +330,16 @@ class ValutazioniBPTest(TestCase):
         self.bp_u._negozio_attivo = self.s2  # cambia negozio in alto: vede solo quello
         self.assertEqual([r['cognome'] for r in self.bp.get('/api/gwu/valutazioni/').json()], ['Altro'])
 
+    def test_valuta_ra_chiude_15_giorni_dopo_inizio_tmt(self):
+        from unittest import mock
+        # EST da novembre: TMT dal 01/02/2027, VALUTA RA fino al 15/02 compreso.
+        with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 2, 15)):
+            self.assertTrue(next(r for r in self.bp.get('/api/gwu/valutazioni/').json() if r['cognome'] == 'Est')['valuta_ra'])
+        with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 2, 16)):
+            self.assertFalse(next(r for r in self.bp.get('/api/gwu/valutazioni/').json() if r['cognome'] == 'Est')['valuta_ra'])
+            r = self.bp.post(f'/api/gwu/valutazioni/{self.est.id}/valuta/', {'fase': 'ra', 'esito': 'positivo'}, format='json')
+            self.assertEqual(r.status_code, 403)
+
     def test_valuta_ra_e_tm(self):
         from unittest import mock
         with mock.patch('django.utils.timezone.localdate', return_value=D(2026, 12, 21)):
@@ -362,8 +373,9 @@ class ValutazioniBPTest(TestCase):
         from unittest import mock
         from .valutazioni import stato_valutazione
         # nomina 30/04/2027 -> trasferimento entro 31/05/2027
-        self.assertTrue(stato_valutazione(self.est, D(2027, 5, 30), None)['valuta_ra'])
-        self.assertFalse(stato_valutazione(self.est, D(2027, 5, 31), None)['valuta_ra'])
+        self.est.esito_ra = 'positivo'
+        self.assertTrue(stato_valutazione(self.est, D(2027, 5, 30), None)['valuta_tm'])
+        self.assertFalse(stato_valutazione(self.est, D(2027, 5, 30), None)['valuta_ra'])  # chiusa dal 16/02
         self.assertFalse(stato_valutazione(self.est, D(2027, 5, 31), None)['valuta_tm'])
 
 

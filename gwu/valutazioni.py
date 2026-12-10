@@ -55,11 +55,19 @@ def apertura_ra(p):
     return p.fine_fase_ra - datetime.timedelta(days=regole.GIORNI_PREAVVISO_FEEDBACK)
 
 
+GIORNI_VALUTA_RA_DOPO_TMT = 15
+
+
+def chiusura_ra(p):
+    """La valutazione RA si chiude 15 giorni dopo l'inizio del TM in training (EST)."""
+    return regole.inizio_tm_training(p.data_start, p.provenienza) + datetime.timedelta(days=GIORNI_VALUTA_RA_DOPO_TMT)
+
+
 def stato_valutazione(p, oggi, blocco):
     """Cosa può fare oggi il BP su questa persona."""
     storico = p.in_storico(oggi)
     bloccata = blocco is not None
-    ra_aperta = p.provenienza == 'EST' and oggi >= apertura_ra(p)
+    ra_aperta = p.provenienza == 'EST' and apertura_ra(p) <= oggi < chiusura_ra(p)
     tm_aperta = oggi >= p.data_richiesta_feedback and (p.provenienza == 'INT' or p.esito_ra == 'positivo')
     # Dalla data del trasferimento definitivo (nomina + 1 mese + 1 giorno) VALUTA sparisce per sempre.
     entro_trasferimento = oggi < p.scadenza_trasferimento
@@ -68,6 +76,7 @@ def stato_valutazione(p, oggi, blocco):
         'valuta_ra': liberi and ra_aperta and p.esito_tm_training == '',
         'valuta_tm': liberi and tm_aperta,
         'ra_dal': apertura_ra(p) if p.provenienza == 'EST' else None,
+        'ra_fino_al': chiusura_ra(p) if p.provenienza == 'EST' else None,
         'tm_dal': p.data_richiesta_feedback,
         'bloccata': bloccata and not storico and entro_trasferimento,  # dopo il trasferimento niente sblocco
         'sblocco_richiesto': bool(blocco and blocco.stato == 'richiesta'),

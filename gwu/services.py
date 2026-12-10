@@ -4,7 +4,7 @@ modello) e lascia una traccia nel Percorso di crescita della persona (Developmen
 - Inizio percorso: ruolo "GWU RA-TM".
 - Esito negativo (negativo, dimesso, interruzione, pdp): torna "Retail Assistant" dal 1° del mese
   successivo all'esito (downgrade_dal). Il profilo NON si disattiva.
-- Nomina (ultimo giorno del 3°/6° mese) con esito positivo: "Team Manager"
+- Nomina (1° giorno dopo il 3°/6° mese) con esito positivo: "Team Manager"
   ("Team Visual Manager" per i VM).
 - Scadenza del trasferimento (nomina + 1 mese + 1 giorno): passa al negozio di destinazione.
 
