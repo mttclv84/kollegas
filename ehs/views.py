@@ -980,7 +980,7 @@ class EHSMatriceView(APIView):
         return Response({
             'corsi': EHSCorsoSerializer(services.ordina_colonne_panel(EHSCorso.objects.filter(attivo=True)), many=True).data,
             'ruoli': [{'id': r.id, 'nome': r.nome} for r in
-                      Role.objects.exclude(nome__in=services.RUOLI_ESCLUSI_OBBLIGHI).order_by('nome')],
+                      Role.objects.order_by('nome')],
             'mansioni': EHSMansioneSerializer(EHSMansione.objects.filter(attivo=True), many=True).data,
             'obblighi': EHSObbligoSerializer(EHSObbligo.objects.all(), many=True).data,
         })
@@ -1026,12 +1026,13 @@ class EHSPersoneView(APIView):
         # ?q=<testo>: ricerca "aperta" per cognome, nome o matricola, su tutti i negozi
         # (lo store solo sul proprio). Anche solo il cognome basta.
         testo = (request.query_params.get('q') or '').strip()
+        ra = request.query_params.get('ra') == '1'
         if len(testo) >= 2:
             user = request.user
             if opera_per_negozio(user):
-                qs = services.persone_monitorate(negozio_attivo(user)) if negozio_attivo_id(user) else None
+                qs = services.persone_monitorate(negozio_attivo(user), ra) if negozio_attivo_id(user) else None
             elif user.livello_accesso in RUOLI_LETTURA_OBBLIGHI:
-                qs = services._persone_monitorate_tutte().order_by('cognome', 'nome')
+                qs = services._persone_monitorate_tutte(ra).order_by('cognome', 'nome')
             else:
                 qs = None
             if qs is None:
@@ -1045,7 +1046,7 @@ class EHSPersoneView(APIView):
         negozio = _negozio_consentito(request, request.query_params.get('negozio'))
         if negozio is None:
             return Response([])
-        persone = services.persone_monitorate(negozio).prefetch_related('ehs_formazioni__corso')
+        persone = services.persone_monitorate(negozio, ra).prefetch_related('ehs_formazioni__corso')
         return Response(EHSPersonaSerializer(persone, many=True).data)
 
 
@@ -1088,7 +1089,7 @@ class EHSCompletamentoView(APIView):
     def get(self, request):
         if request.user.livello_accesso not in ('admin', 'admin_ehs', 'ho', 'area'):
             return Response(status=403)
-        return Response(services.completamento_obbligatori())
+        return Response(services.completamento_obbligatori(ra=request.query_params.get('ra') == '1'))
 
 
 class EHSCompletamentoNegozioView(APIView):
@@ -1100,7 +1101,7 @@ class EHSCompletamentoNegozioView(APIView):
         negozio = _negozio_consentito(request, pk)
         if negozio is None or negozio.pk != pk:
             return Response(status=403)
-        return Response(services.completamento_negozio(negozio))
+        return Response(services.completamento_negozio(negozio, ra=request.query_params.get('ra') == '1'))
 
 
 class EHSCercaFormazioniView(APIView):

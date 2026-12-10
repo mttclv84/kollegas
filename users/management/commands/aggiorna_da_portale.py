@@ -229,7 +229,7 @@ class Command(BaseCommand):
         self.unisci_duplicati(by_mat)
 
         for mid, u in by_mat.items():
-            if not u.is_active or u.livello_accesso in LIVELLI_INTOCCABILI or u.id in guidati_da_gwu:
+            if not u.is_active or u.livello_accesso in LIVELLI_INTOCCABILI or u.id in guidati_da_gwu or u.profilo_ra:
                 continue
             if mid in DA_DISATTIVARE or (disattiva_assenti and mid not in presenti):
                 u.is_active = False

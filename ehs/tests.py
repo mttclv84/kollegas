@@ -756,7 +756,8 @@ class EHSFormazioneObbligatoriaTest(TestCase):
         self.assertFalse(self.corso.obblighi.exists())
         r = self._client(self.area).get('/api/ehs/matrice/')
         self.assertEqual(r.status_code, 200)
-        self.assertNotIn('Retail Assistant', [x['nome'] for x in r.json()['ruoli']])
+        # dal 10/12/2026 anche i Retail Assistant sono nella matrice
+        self.assertIn('Retail Assistant', [x['nome'] for x in r.json()['ruoli']])
 
     def test_persone_escludono_retail_assistant_e_store_vede_solo_il_suo(self):
         ids = [p['id'] for p in self._client(self.store_user).get('/api/ehs/persone/', {'negozio': self.altro.id}).json()]

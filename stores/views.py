@@ -153,7 +153,7 @@ class MappingView(APIView):
 
         # Solo le persone del negozio: i profili di accesso (Store, fornitori) non fanno parte del Mapping.
         users = User.objects.filter(
-            store=store, is_active=True
+            store=store, is_active=True, profilo_ra=False
         ).exclude(livello_accesso__in=LIVELLI_ACCOUNT_SERVIZIO).select_related('ruolo').order_by('ruolo__nome', 'cognome')
 
         from users.serializers import UserListSerializer

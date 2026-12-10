@@ -219,6 +219,10 @@ class UserListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         user = self.request.user
         qs = User.objects.select_related('store', 'ruolo').filter(is_active=True)
+        # I Retail Assistant "leggeri" non compaiono negli elenchi: solo su richiesta (?ra=1 per
+        # includerli, es. iscrizioni agli assessment; ?ra=solo per la loro pagina).
+        ra = self.request.query_params.get('ra')
+        qs = qs.filter(profilo_ra=True) if ra == 'solo' else qs if ra == '1' else qs.filter(profilo_ra=False)
         if opera_per_negozio(user):
             qs = qs.filter(store_id=negozio_attivo_id(user))
         store_id = self.request.query_params.get('store')
@@ -389,7 +393,7 @@ class DisattivatIListView(generics.ListAPIView):
     pagination_class = None
 
     def get_queryset(self):
-        return User.objects.filter(is_active=False).select_related('store', 'ruolo')
+        return User.objects.filter(is_active=False, profilo_ra=self.request.query_params.get('ra') == 'solo').select_related('store', 'ruolo')
 
 
 class RoleListCreateView(generics.ListCreateAPIView):
@@ -491,7 +495,7 @@ class DevelopmentSearchView(APIView):
     permission_classes = [IsAdminOrHOOrAreaEHS]
 
     def get(self, request):
-        qs = User.objects.filter(is_active=True).select_related('store', 'ruolo')
+        qs = User.objects.filter(is_active=True, profilo_ra=False).select_related('store', 'ruolo')
         nome = request.query_params.get('nome', '').strip()
         ruolo_id = request.query_params.get('ruolo', '').strip()
         store_id = request.query_params.get('store', '').strip()

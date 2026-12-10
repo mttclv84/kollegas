@@ -1,5 +1,6 @@
 from django.urls import path
 
+from . import retail_assistant
 from .audit import AdozioneView, RegistraDownloadView
 from .views import (
     MeView, UserListCreateView, UserDetailView, DisattivatIListView,
@@ -16,6 +17,9 @@ from .views import (
 urlpatterns = [
     path('me/', MeView.as_view(), name='me'),
     path('users/', UserListCreateView.as_view(), name='user-list'),
+    path('retail-assistant/', retail_assistant.RetailAssistantView.as_view()),
+    path('retail-assistant/importa/', retail_assistant.ImportaRetailAssistantView.as_view()),
+    path('retail-assistant/<int:pk>/stato/', retail_assistant.StatoRetailAssistantView.as_view()),
     path('users/disattivati/', DisattivatIListView.as_view(), name='user-disattivati'),
     path('users/search/', DevelopmentSearchView.as_view(), name='user-search'),
     path('users/audit/', AuditLogListView.as_view(), name='audit-log'),

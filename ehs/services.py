@@ -1285,15 +1285,25 @@ def registra_formazione_da_aula(partecipante, data):
     return formazione
 
 
-def persone_monitorate(negozio):
+def _filtra_ra(qs, ra):
+    """Panel EHS: i Retail Assistant hanno la loro sezione (% Completamento RA, 10/12/2026)."""
+    return qs.filter(ruolo__nome__in=RUOLI_ESCLUSI_OBBLIGHI) if ra else qs.exclude(ruolo__nome__in=RUOLI_ESCLUSI_OBBLIGHI)
+
+
+def corsi_esclusi(ra):
+    """La formazione Lavoratori per ora si monitora solo per i Retail Assistant."""
+    from .models import EHSCorso
+    return set() if ra else set(EHSCorso.objects.filter(codice__startswith='LAV_').values_list('id', flat=True))
+
+
+def persone_monitorate(negozio, ra=False):
     """Utenti attivi del negozio soggetti alla matrice obblighi: esclusi account
-    negozio/fornitore e i ruoli fuori perimetro."""
+    negozio/fornitore; con ra=True solo i Retail Assistant, altrimenti tutti gli altri."""
     from django.contrib.auth import get_user_model
 
-    return (get_user_model().objects
+    return (_filtra_ra(get_user_model().objects
             .filter(store=negozio, is_active=True)
-            .exclude(livello_accesso__in=LIVELLI_ACCOUNT_SERVIZIO)
-            .exclude(ruolo__nome__in=RUOLI_ESCLUSI_OBBLIGHI)
+            .exclude(livello_accesso__in=LIVELLI_ACCOUNT_SERVIZIO), ra)
             .select_related('ruolo')
             .prefetch_related('ehs_mansioni')
             .order_by('cognome', 'nome'))
@@ -1316,18 +1326,17 @@ def imposta_cella_matrice(corso, ruolo=None, mansione=None, stato=None):
 STATI_CONFORMI = ('valida', 'in_scadenza')
 
 
-def _persone_monitorate_tutte():
+def _persone_monitorate_tutte(ra=False):
     from django.contrib.auth import get_user_model
 
-    return (get_user_model().objects
+    return (_filtra_ra(get_user_model().objects
             .filter(is_active=True, store__isnull=False)
-            .exclude(livello_accesso__in=LIVELLI_ACCOUNT_SERVIZIO)
-            .exclude(ruolo__nome__in=RUOLI_ESCLUSI_OBBLIGHI)
+            .exclude(livello_accesso__in=LIVELLI_ACCOUNT_SERVIZIO), ra)
             .select_related('ruolo', 'store')
             .prefetch_related('ehs_mansioni'))
 
 
-def calcola_stati(persone):
+def calcola_stati(persone, escludi=()):
     """Per ogni persona, lo stato di ciascun corso previsto dalla matrice per il suo
     ruolo o le sue mansioni: {user_id: {corso_id: {'stato', 'facoltativo', 'scadenza', 'data'}}}.
     Stati: valida, in_scadenza (entro GIORNI_ALERT_SCADENZA), scaduta, mancante, iscritta
@@ -1363,6 +1372,8 @@ def calcola_stati(persone):
                 richiesti[corso_id] = richiesti.get(corso_id, True) and facoltativo
         stati = {}
         for corso_id, facoltativo in richiesti.items():
+            if corso_id in escludi:
+                continue
             f = ultime.get((p.id, corso_id))
             if f is None:
                 stato = 'mancante'
@@ -1405,7 +1416,8 @@ def riepiloga(stati_persone, corsi_ids):
 
 # Ordine delle colonne del Panel (02/12/2026): Dirigenti e Preposti per primi, Compattatore e
 # Transpallet vicini in fondo a destra, gli altri in mezzo in ordine alfabetico.
-COLONNE_PANEL_PRIMA = ('dirigenti', 'preposti', 'antincendio', 'primo soccorso')
+COLONNE_PANEL_PRIMA = ('lavoratori - formazione generale', 'lavoratori - rischio basso', 'lavoratori - rischio medio',
+                       'lavoratori - rischio alto', 'dirigenti', 'preposti', 'antincendio', 'primo soccorso')
 COLONNE_PANEL_ULTIME = ('compattatore', 'transpallet')
 
 
@@ -1425,14 +1437,16 @@ def _corsi_json(corsi):
             for c in corsi]
 
 
-def completamento_obbligatori():
-    """Riepilogo Italia, per area e per negozio di tutti i corsi della matrice."""
+def completamento_obbligatori(ra=False):
+    """Riepilogo Italia, per area e per negozio di tutti i corsi della matrice
+    (con ra=True solo i Retail Assistant e i loro corsi)."""
     from stores.models import Area
     from .models import EHSCorso
 
-    persone = list(_persone_monitorate_tutte())
-    stati = calcola_stati(persone)
-    corsi = ordina_colonne_panel(EHSCorso.objects.filter(attivo=True, obblighi__isnull=False).distinct())
+    persone = list(_persone_monitorate_tutte(ra))
+    stati = calcola_stati(persone, corsi_esclusi(ra))
+    previsti = {cid for st in stati.values() for cid in st}
+    corsi = ordina_colonne_panel(EHSCorso.objects.filter(attivo=True, obblighi__isnull=False, id__in=previsti).distinct())
     corsi_ids = [c.id for c in corsi]
 
     aree = list(Area.objects.prefetch_related('stores').order_by('numero'))
@@ -1466,12 +1480,12 @@ def completamento_obbligatori():
     }
 
 
-def completamento_negozio(negozio):
+def completamento_negozio(negozio, ra=False):
     """Dettaglio persona per persona di un negozio, con il riepilogo per corso."""
     from .models import EHSCorso
 
-    persone = list(persone_monitorate(negozio))
-    stati = calcola_stati(persone)
+    persone = list(persone_monitorate(negozio, ra))
+    stati = calcola_stati(persone, corsi_esclusi(ra))
     corsi = ordina_colonne_panel(EHSCorso.objects.filter(id__in={cid for s in stati.values() for cid in s}))
     return {
         'negozio': {'id': negozio.id, 'nome': negozio.nome},
@@ -1629,7 +1643,8 @@ def crea_richiesta_inserimento(richiedente, utente_id, corso_id, data, motivazio
     motivazione = (motivazione or '').strip()
     if not (utente_id and corso_id and data and motivazione):
         raise TransizioneNonValida('Formazione, data e motivazione sono obbligatorie.')
-    utente = persone_monitorate(negozio).filter(pk=utente_id).first()
+    utente = (persone_monitorate(negozio).filter(pk=utente_id).first()
+              or persone_monitorate(negozio, ra=True).filter(pk=utente_id).first())
     if utente is None:
         raise TransizioneNonValida('La persona non è del tuo negozio.')
     corso = EHSCorso.objects.filter(pk=corso_id, attivo=True).first()

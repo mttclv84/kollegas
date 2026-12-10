@@ -87,6 +87,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     foto = models.ImageField(upload_to='foto_utenti/', null=True, blank=True)
     commento_mapping = models.TextField(blank=True)
     long_absence = models.BooleanField(default=False)
+    # Retail Assistant creato in batteria (senza login, senza automatismi): serve alla bacheca EHS
+    # e alle iscrizioni (es. assessment). Cambiando ruolo diventa un profilo normale.
+    profilo_ra = models.BooleanField(default=False)
     # Profilo osservatore: vede ciò che vede il suo livello ma non può modificare né esportare nulla.
     sola_lettura = models.BooleanField(default=False)
     # Sezione riservata "Percorsi GWU RA-TM": la sblocca o la blocca l'Admin, persona per persona.
@@ -120,6 +123,14 @@ class User(AbstractBaseUser, PermissionsMixin):
     @property
     def nome_completo(self):
         return f'{self.cognome} {self.nome}'.strip()
+
+    def save(self, *args, **kwargs):
+        # Un profilo RA "leggero" che cambia ruolo (es. entra nel percorso GWU) diventa normale.
+        if self.profilo_ra and self.ruolo_id and getattr(self.ruolo, 'nome', None) != 'Retail Assistant':
+            self.profilo_ra = False
+            if kwargs.get('update_fields') is not None:
+                kwargs['update_fields'] = {*kwargs['update_fields'], 'profilo_ra'}
+        super().save(*args, **kwargs)
 
     @property
     def is_admin(self):

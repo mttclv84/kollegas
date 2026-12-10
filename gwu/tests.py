@@ -40,7 +40,7 @@ class AutomatismiTest(TestCase):
     def setUp(self):
         self.s1 = Store.objects.create(nome='Arese', comune='Arese', provincia='MI', codice_store='270', email_store='a@s.it')
         self.s2 = Store.objects.create(nome='Firenze', comune='Firenze', provincia='FI', codice_store='271', email_store='f@s.it')
-        ra = Role.objects.create(nome='Retail Assistant')
+        ra = Role.objects.get_or_create(nome='Retail Assistant')[0]
         self.u = User.objects.create_user(email='p@x.it', password='x', cognome='Rossi', nome='Anna', store=self.s1, ruolo=ra)
 
     def percorso(self, **kw):
@@ -204,7 +204,7 @@ class CircuitoChiusoTest(TestCase):
         self.admin = APIClient()
         self.admin.force_authenticate(User.objects.create_user(email='a@x.it', password='x', cognome='A', nome='A', livello_accesso='admin'))
         self.u = User.objects.create_user(email='p@x.it', password='x', cognome='Rossi', nome='Ada',
-                                          ruolo=Role.objects.create(nome='Department Manager'))
+                                          ruolo=Role.objects.get_or_create(nome='Department Manager')[0])
         self.vecchio = PercorsoGWU.objects.create(utente=self.u, cognome='Rossi', nome='Ada', provenienza='INT',
                                                   data_start=D(2024, 5, 8), data_nomina=D(2024, 7, 31),
                                                   esito_ra='na', esito_tm_training='positivo')

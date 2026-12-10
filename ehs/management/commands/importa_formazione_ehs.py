@@ -46,7 +46,14 @@ COLONNE = {
     'primo_soccorso': r'^data primo soccorso|^primo soccorso formazione$',
     'primo_soccorso_agg': r'^data aggiornamento ps$|^primo soccorso aggiornamento$',
     'primo_soccorso_agg2': r'^aggiornamento ps 2$',
+    # Formazione Lavoratori (solo nell'Elenco completo; serve all'import dei Retail Assistant)
+    'lav_generale': r'^lavoratori generale',
+    'lav_basso': r'^lavoratori specifica rischio basso',
+    'lav_medio': r'^lavoratori specifica rischio medio',
+    'lav_alto': r'^lavoratori specifica rischio alto',
+    'lav_agg': r'^lavoratori aggiornamento$',
 }
+COLONNE_SOLO_RA = ('lav_generale', 'lav_basso', 'lav_medio', 'lav_alto', 'lav_agg')
 OBBLIGATORIE = ('cognome', 'nome')
 
 ANTINCENDIO, PRIMO_SOCCORSO = 'ANTINCENDIO', 'PRIMO_SOCCORSO'
@@ -275,7 +282,7 @@ class Command(BaseCommand):
         self.conteggi = collections.Counter()
         self.stdout.write(self.style.SUCCESS(f'\n##### {negozio.codice_store} {negozio.nome} - {sorgente}'))
         mancanti = [k for k in COLONNE if k not in col and k not in ('negozio', 'compattatore', 'compattatore_transpallet',
-                                                                     'compattatore_bramidan', 'primo_soccorso_agg2')]
+                                                                     'compattatore_bramidan', 'primo_soccorso_agg2', *COLONNE_SOLO_RA)]
         if mancanti:
             self.stdout.write(f'    colonne non trovate: {", ".join(mancanti)}')
         cella = lambda riga, chiave: riga[col[chiave]] if chiave in col and col[chiave] < len(riga) else None
