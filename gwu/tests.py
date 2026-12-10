@@ -1,6 +1,7 @@
 import datetime
 
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from stores.models import Store
@@ -424,3 +425,53 @@ class AnalyticsAccessoTest(TestCase):
         admin.post('/api/gwu/analytics/accessi/', {'utente': ho_u.id, 'attivo': False}, format='json')
         ho_u.refresh_from_db(); ho.force_authenticate(ho_u)
         self.assertEqual(ho.get('/api/gwu/analytics/').status_code, 403)
+
+
+from django.test import override_settings  # noqa: E402
+
+
+@override_settings(PIN_AREA_RISERVATA=True)
+class PinAreaRiservataTest(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(email='a@x.it', password='pw-admin', cognome='A', nome='A', livello_accesso='admin')
+        self.am = User.objects.create_user(email='r@x.it', password='x', cognome='R', nome='R', livello_accesso='area')
+        self.c = APIClient()
+        self.c.force_authenticate(self.am)
+
+    def test_senza_pin_area_bloccata_e_menu_libero(self):
+        r = self.c.get('/api/gwu/destinazioni/')
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.data['code'], 'pin_richiesto')
+        self.assertEqual(self.c.get('/api/gwu/accesso/').status_code, 200)
+
+    def test_crea_verifica_e_blocco(self):
+        self.assertEqual(self.c.post('/api/gwu/pin/crea/', {'pin': '111111', 'conferma': '111111'}, format='json').status_code, 400)
+        self.assertEqual(self.c.post('/api/gwu/pin/crea/', {'pin': '123456', 'conferma': '123456'}, format='json').status_code, 400)
+        r = self.c.post('/api/gwu/pin/crea/', {'pin': '482917', 'conferma': '482917'}, format='json')
+        self.assertEqual(r.status_code, 201)
+        chiave = r.data['chiave']
+        self.assertEqual(self.c.get('/api/gwu/destinazioni/', HTTP_X_PIN=chiave).status_code, 200)
+        self.assertEqual(self.c.get('/api/gwu/destinazioni/', HTTP_X_PIN='sbagliata').status_code, 403)
+        # 30 minuti senza uso: la verifica scade
+        from .models import SessionePin
+        SessionePin.objects.update(ultimo_uso=timezone.now() - datetime.timedelta(minutes=31))
+        self.assertEqual(self.c.get('/api/gwu/destinazioni/', HTTP_X_PIN=chiave).status_code, 403)
+        # 5 PIN sbagliati: bloccato, anche col PIN giusto
+        for _ in range(4):
+            self.assertEqual(self.c.post('/api/gwu/pin/verifica/', {'pin': '000001'}, format='json').status_code, 400)
+        self.assertEqual(self.c.post('/api/gwu/pin/verifica/', {'pin': '000001'}, format='json').status_code, 429)
+        self.assertEqual(self.c.post('/api/gwu/pin/verifica/', {'pin': '482917'}, format='json').status_code, 429)
+
+    def test_reset_su_richiesta_e_admin_con_password(self):
+        self.c.post('/api/gwu/pin/crea/', {'pin': '482917', 'conferma': '482917'}, format='json')
+        self.assertEqual(self.c.post('/api/gwu/pin/dimenticato/', {}, format='json').status_code, 201)
+        admin = APIClient(); admin.force_authenticate(self.admin)
+        richieste = admin.get('/api/gwu/pin/richieste/').data
+        self.assertEqual(len(richieste), 1)
+        self.assertEqual(admin.post(f"/api/gwu/pin/richieste/{richieste[0]['id']}/", {'azione': 'azzera'}, format='json').status_code, 200)
+        self.assertFalse(self.c.get('/api/gwu/pin/').data['ha_pin'])
+        # l'Admin azzera il proprio PIN solo con la password giusta
+        admin.post('/api/gwu/pin/crea/', {'pin': '482917', 'conferma': '482917'}, format='json')
+        self.assertEqual(admin.post('/api/gwu/pin/dimenticato/', {'password': 'no'}, format='json').status_code, 400)
+        self.assertEqual(admin.post('/api/gwu/pin/dimenticato/', {'password': 'pw-admin'}, format='json').status_code, 200)
+        self.assertFalse(admin.get('/api/gwu/pin/').data['ha_pin'])

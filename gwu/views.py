@@ -22,6 +22,7 @@ from .destinazioni import da_destinare, gruppi, gruppo_di, ha_sezione, trova_gru
 from .excel import excel_feedback, excel_percorsi
 from .models import BloccoDestinazioni, ComunicazioneDestinazioni, ConfigurazioneGWU, PercorsoGWU
 from .serializers import DestinazioneSerializer, PercorsoGWUSerializer
+from .pin import controlla_pin
 from .services import RUOLO_PERCORSO, applica_automatismi, attiva_se_in_percorso, fasi_in_corso
 
 
@@ -33,17 +34,17 @@ class AccessoSezione(BasePermission):
     message = 'Sezione Percorsi GWU RA-TM non abilitata per il tuo profilo.'
 
     def has_permission(self, request, view):
-        return ha_sezione(request.user)
+        return ha_sezione(request.user) and controlla_pin(request)
 
 
 class AccessoDestinazioni(BasePermission):
     def has_permission(self, request, view):
-        return ha_destinazioni(request.user)
+        return ha_destinazioni(request.user) and controlla_pin(request)
 
 
 class SoloAdmin(BasePermission):
     def has_permission(self, request, view):
-        return request.user.is_authenticated and request.user.livello_accesso == 'admin'
+        return request.user.is_authenticated and request.user.livello_accesso == 'admin' and controlla_pin(request)
 
 
 def _queryset():
@@ -78,7 +79,7 @@ class AccessoAnalytics(BasePermission):
     message = "Non hai accesso all'Analytics GWU."
 
     def has_permission(self, request, view):
-        return bool(request.user and request.user.is_authenticated and ha_analytics(request.user))
+        return bool(request.user and request.user.is_authenticated and ha_analytics(request.user)) and controlla_pin(request)
 
 
 class AccessoView(APIView):

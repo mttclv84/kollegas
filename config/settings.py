@@ -147,7 +147,7 @@ CORS_ALLOWED_ORIGIN_REGEXES = [
 CORS_ALLOW_CREDENTIALS = True
 # X-Negozio: il negozio scelto dal People&Culture (vedi users/negozio.py).
 from corsheaders.defaults import default_headers  # noqa: E402
-CORS_ALLOW_HEADERS = (*default_headers, 'x-negozio')
+CORS_ALLOW_HEADERS = (*default_headers, 'x-negozio', 'x-pin')
 
 # --- Email ---
 # Le notifiche EHS (nuove richieste al fornitore, date proposte, conferme con link alla
@@ -200,3 +200,7 @@ if not DEBUG:
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+
+# PIN dell'Area Riservata (gwu/pin.py). Nei test generici è spento: i test del PIN lo riaccendono.
+import sys  # noqa: E402
+PIN_AREA_RISERVATA = 'test' not in sys.argv

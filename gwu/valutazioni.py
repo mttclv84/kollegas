@@ -26,6 +26,8 @@ from .services import applica_automatismi
 
 ESITI_VALUTAZIONE = [v for v, _ in PercorsoGWU.ESITO_CHOICES if v != 'na']
 
+from .pin import controlla_pin  # noqa: E402
+
 
 def e_bp(user):
     return user.is_authenticated and user.livello_accesso == 'pcbp'
@@ -35,7 +37,7 @@ class SoloBP(BasePermission):
     message = 'Sezione riservata ai P&C BP.'
 
     def has_permission(self, request, view):
-        return e_bp(request.user)
+        return e_bp(request.user) and controlla_pin(request)
 
 
 def percorsi_del_bp(user):

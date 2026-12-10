@@ -1,9 +1,17 @@
 from django.urls import path
 
-from . import valutazioni, views
+from . import pin, valutazioni, views
 
 urlpatterns = [
     path('gwu/accesso/', views.AccessoView.as_view()),
+    path('gwu/pin/', pin.StatoPinView.as_view()),
+    path('gwu/pin/crea/', pin.CreaPinView.as_view()),
+    path('gwu/pin/verifica/', pin.VerificaPinView.as_view()),
+    path('gwu/pin/esci/', pin.EsciPinView.as_view()),
+    path('gwu/pin/dimenticato/', pin.DimenticatoView.as_view()),
+    path('gwu/pin/richieste/', pin.RichiesteResetPinView.as_view()),
+    path('gwu/pin/richieste/<int:pk>/', pin.RichiesteResetPinView.as_view()),
+    path('gwu/pin/azzera/', pin.AzzeraPinView.as_view()),
     path('gwu/fasi/', views.FasiView.as_view()),
     path('gwu/percorsi/', views.PercorsoListCreateView.as_view()),
     path('gwu/percorsi/excel/', views.PercorsiExcelView.as_view()),

@@ -233,3 +233,32 @@ class ComunicazioneDestinazioni(models.Model):
 
 def chiave_gruppo(edizione, provenienza, data_nomina):
     return f'{edizione}|{provenienza}|{data_nomina.isoformat()}'
+
+
+class PinAreaRiservata(models.Model):
+    """PIN personale per entrare nell'Area Riservata (salvato cifrato, come le password)."""
+    utente = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='pin_area')
+    pin_hash = models.CharField(max_length=200)
+    tentativi = models.PositiveSmallIntegerField(default=0)
+    bloccato_fino = models.DateTimeField(null=True, blank=True)
+    creato_il = models.DateTimeField(auto_now_add=True)
+
+
+class SessionePin(models.Model):
+    """Una verifica del PIN riuscita: vale 8 ore, scade prima dopo 30 minuti senza uso."""
+    utente = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='sessioni_pin')
+    chiave = models.CharField(max_length=64, unique=True)
+    creata_il = models.DateTimeField(auto_now_add=True)
+    ultimo_uso = models.DateTimeField()
+
+
+class RichiestaResetPin(models.Model):
+    STATI = [('pending', 'In attesa'), ('azzerato', 'PIN azzerato'), ('rifiutata', 'Rifiutata')]
+    utente = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='richieste_reset_pin')
+    stato = models.CharField(max_length=10, choices=STATI, default='pending')
+    creata_il = models.DateTimeField(auto_now_add=True)
+    gestita_da = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    gestita_il = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-creata_il']

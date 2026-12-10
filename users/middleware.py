@@ -16,7 +16,7 @@ TIPI = {
 AZIONI = {'POST': 'crea', 'PUT': 'modifica', 'PATCH': 'modifica', 'DELETE': 'elimina'}
 # Richieste che non sono azioni dell'utente (lettura notifiche, rinnovo del token).
 ESCLUSI = re.compile(r'notifiche|/auth/|/avvisi?/')
-CAMPI_NASCOSTI = re.compile(r'password|token', re.I)
+CAMPI_NASCOSTI = re.compile(r'password|token|pin|conferma', re.I)
 NOMI = ('nome_completo', 'attivita_nome', 'corso_nome', 'fornitore_ragione_sociale', 'nome', 'descrizione')
 
 
