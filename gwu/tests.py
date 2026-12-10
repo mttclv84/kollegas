@@ -356,3 +356,16 @@ class FaseRANonPositivaTest(TestCase):
                                        data_nomina=D(2027, 4, 30), esito_ra='negativo')
         r = admin.patch(f'/api/gwu/percorsi/{p.id}/', {'esito_tm_training': 'positivo'}, format='json')
         self.assertEqual(r.status_code, 400)
+
+
+class DisattivazioneManualeTest(TestCase):
+    def test_modificare_il_percorso_non_riattiva(self):
+        admin = APIClient()
+        admin.force_authenticate(User.objects.create_user(email='a@x.it', password='x', cognome='A', nome='A', livello_accesso='admin'))
+        u = User.objects.create_user(email='c@x.it', password='x', cognome='Cammisa', nome='Luca', is_active=False)
+        p = PercorsoGWU.objects.create(utente=u, cognome='Cammisa', nome='Luca', provenienza='EST',
+                                       data_start=D(2026, 10, 5), data_nomina=D(2027, 3, 31))
+        admin.patch(f'/api/gwu/percorsi/{p.id}/', {'esito_ra': 'positivo'}, format='json')
+        u.refresh_from_db()
+        self.assertFalse(u.is_active)
+        self.assertEqual(len(admin.get('/api/users/disattivati/').json()), 1)  # elenco completo, non paginato

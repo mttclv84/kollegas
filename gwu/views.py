@@ -159,7 +159,8 @@ class PercorsoDetailView(generics.RetrieveUpdateDestroyAPIView):
             percorso.destinazione_inserita_da = self.request.user
             percorso.destinazione_inserita_il = timezone.now()
             percorso.save(update_fields=['destinazione_inserita_da', 'destinazione_inserita_il'])
-        attiva_se_in_percorso(percorso)
+        # Niente riattivazione qui: un profilo disattivato a mano (es. eliminazione chiesta dal negozio)
+        # resta disattivato anche se poi si aggiorna il suo percorso.
         applica_automatismi(percorso, autore=self.request.user)
 
     def perform_destroy(self, instance):

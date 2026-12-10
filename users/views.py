@@ -385,6 +385,8 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
 class DisattivatIListView(generics.ListAPIView):
     permission_classes = [IsAdminEHS]
     serializer_class = UserListSerializer
+    # Tutti, non solo i primi 50: la pagina Account disattivati non sfoglia le pagine.
+    pagination_class = None
 
     def get_queryset(self):
         return User.objects.filter(is_active=False).select_related('store', 'ruolo')
