@@ -22,6 +22,8 @@ urlpatterns = [
     path('gwu/persone/', views.PersoneView.as_view()),
     path('gwu/configurazione/', views.ConfigurazioneView.as_view()),
     path('gwu/accessi/', views.AccessiView.as_view()),
+    path('gwu/analytics/', views.AnalyticsView.as_view()),
+    path('gwu/analytics/accessi/', views.AccessiAnalyticsView.as_view()),
     path('gwu/accessi/<int:pk>/', views.AccessoUtenteView.as_view()),
     path('gwu/valutazioni/', valutazioni.ValutazioniView.as_view()),
     path('gwu/valutazioni/<int:pk>/valuta/', valutazioni.ValutaView.as_view()),

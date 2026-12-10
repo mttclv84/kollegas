@@ -401,3 +401,26 @@ class DisattivazioneManualeTest(TestCase):
         u.refresh_from_db()
         self.assertFalse(u.is_active)
         self.assertEqual(len(admin.get('/api/users/disattivati/').json()), 1)  # elenco completo, non paginato
+
+
+class AnalyticsAccessoTest(TestCase):
+    """Analytics GWU: l'Admin sempre, gli altri solo se aggiunti (e tolti) dall'Admin."""
+
+    def test_accesso(self):
+        admin_u = User.objects.create_user(email='a@x.it', password='x', cognome='A', nome='A', livello_accesso='admin')
+        ho_u = User.objects.create_user(email='h@x.it', password='x', cognome='H', nome='O', livello_accesso='ho')
+        admin, ho = APIClient(), APIClient()
+        admin.force_authenticate(admin_u); ho.force_authenticate(ho_u)
+        PercorsoGWU.objects.create(cognome='X', nome='Y', provenienza='INT', edizione='11.26', esito_ra='na',
+                                   data_start=D(2026, 11, 2), data_nomina=D(2027, 2, 1))
+        self.assertEqual(admin.get('/api/gwu/analytics/').status_code, 200)
+        self.assertEqual(len(admin.get('/api/gwu/analytics/').json()['righe']), 1)
+        self.assertEqual(ho.get('/api/gwu/analytics/').status_code, 403)
+        self.assertEqual(ho.post('/api/gwu/analytics/accessi/', {'utente': ho_u.id, 'attivo': True}, format='json').status_code, 403)
+        admin.post('/api/gwu/analytics/accessi/', {'utente': ho_u.id, 'attivo': True}, format='json')
+        ho_u.refresh_from_db(); ho.force_authenticate(ho_u)
+        self.assertEqual(ho.get('/api/gwu/analytics/').status_code, 200)
+        self.assertTrue(ho.get('/api/gwu/accesso/').json()['analytics'])
+        admin.post('/api/gwu/analytics/accessi/', {'utente': ho_u.id, 'attivo': False}, format='json')
+        ho_u.refresh_from_db(); ho.force_authenticate(ho_u)
+        self.assertEqual(ho.get('/api/gwu/analytics/').status_code, 403)

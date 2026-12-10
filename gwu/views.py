@@ -70,6 +70,17 @@ def crea_profilo(cognome, nome, sesso, store, attivo=True, codice=None, ruolo=No
     return utente
 
 
+def ha_analytics(user):
+    return getattr(user, 'livello_accesso', None) == 'admin' or bool(getattr(user, 'accesso_gwu_analytics', False))
+
+
+class AccessoAnalytics(BasePermission):
+    message = "Non hai accesso all'Analytics GWU."
+
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated and ha_analytics(request.user))
+
+
 class AccessoView(APIView):
     """GET /gwu/accesso/ — cosa può vedere chi è collegato (per menu e pagine)."""
     permission_classes = [IsAuthenticated]
@@ -82,6 +93,7 @@ class AccessoView(APIView):
             'destinazioni': ha_destinazioni(request.user),
             'valutazioni': request.user.livello_accesso == 'pcbp',
             'gestione_accessi': request.user.livello_accesso == 'admin',
+            'analytics': ha_analytics(request.user),
             'link_sharepoint': config.link_sharepoint if sezione else '',
             # Pallino nel menu: richieste di sblocco delle destinazioni da decidere (Admin).
             'sblocchi_in_attesa': (BloccoDestinazioni.objects.filter(stato='richiesta').count()
@@ -449,3 +461,62 @@ class AccessoUtenteView(APIView):
         User.objects.filter(pk=pk).update(accesso_gwu=attivo)
         utente.accesso_gwu = attivo
         return Response(AccessiView._riga(utente))
+
+
+class AnalyticsView(APIView):
+    """GET /gwu/analytics/ — una riga leggera per percorso: i grafici si calcolano nella pagina,
+    così filtri e clic rispondono subito. Solo Admin e chi l'Admin abilita."""
+    permission_classes = [AccessoAnalytics]
+
+    def get(self, request):
+        oggi = timezone.localdate()
+        righe = []
+        qs = PercorsoGWU.objects.select_related('utente', 'utente__ruolo', 'store_partenza', 'store_destinazione')
+        for p in qs:
+            u = p.utente
+            righe.append({
+                'id': p.id, 'fy': p.fy, 'edizione': p.edizione, 'provenienza': p.provenienza,
+                'ruolo_target': p.ruolo_target, 'esito_ra': p.esito_ra, 'esito_tm_training': p.esito_tm_training,
+                'esito_finale': p.esito_finale, 'fase': p.fase(oggi), 'in_storico': p.in_storico(oggi),
+                'data_start': p.data_start, 'data_nomina': p.data_nomina, 'scadenza_trasferimento': p.scadenza_trasferimento,
+                'store_partenza': p.store_partenza.nome if p.store_partenza_id else '',
+                'provincia_partenza': p.store_partenza.provincia if p.store_partenza_id else '',
+                'store_destinazione': p.store_destinazione.nome if p.store_destinazione_id else '',
+                'citta_origine': p.citta_origine,
+                'ha_profilo': u is not None,
+                'utente_attivo': u.is_active if u else None,
+                'utente_ruolo': u.ruolo.nome if u and u.ruolo_id else '',
+            })
+        return Response({'oggi': oggi, 'righe': righe})
+
+
+class AccessiAnalyticsView(APIView):
+    """GET /gwu/analytics/accessi/?q= — chi vede l'Analytics e, con q, i profili da aggiungere. Solo Admin."""
+    permission_classes = [SoloAdmin]
+
+    @staticmethod
+    def _riga(u):
+        return {'id': u.id, 'nome_completo': u.nome_completo, 'email': u.email, 'livello_accesso': u.livello_accesso,
+                'store_nome': u.store.nome if u.store_id else '', 'attivo': u.accesso_gwu_analytics}
+
+    def get(self, request):
+        abilitati = User.objects.select_related('store').filter(accesso_gwu_analytics=True).order_by('cognome', 'nome')
+        risultati = []
+        q = (request.query_params.get('q') or '').split()
+        if q:
+            qs = (User.objects.select_related('store').filter(is_active=True, accesso_gwu_analytics=False)
+                  .exclude(livello_accesso__in=('admin', 'base', 'fornitore')))
+            for parola in q:
+                qs = qs.filter(Q(cognome__icontains=parola) | Q(nome__icontains=parola) | Q(email__icontains=parola))
+            risultati = [self._riga(u) for u in qs.order_by('cognome', 'nome')[:20]]
+        return Response({'abilitati': [self._riga(u) for u in abilitati], 'risultati': risultati})
+
+    def post(self, request):
+        """{utente, attivo} — aggiunge o toglie una persona."""
+        utente = get_object_or_404(User, pk=request.data.get('utente'))
+        attivo = bool(request.data.get('attivo'))
+        if attivo and utente.livello_accesso in ('base', 'fornitore'):
+            return Response({'detail': "Questo profilo non può vedere l'Analytics."}, status=status.HTTP_400_BAD_REQUEST)
+        User.objects.filter(pk=utente.pk).update(accesso_gwu_analytics=attivo)
+        utente.accesso_gwu_analytics = attivo
+        return Response(self._riga(utente))

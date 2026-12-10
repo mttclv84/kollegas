@@ -91,6 +91,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     sola_lettura = models.BooleanField(default=False)
     # Sezione riservata "Percorsi GWU RA-TM": la sblocca o la blocca l'Admin, persona per persona.
     accesso_gwu = models.BooleanField(default=False)
+    # Analytics GWU: solo le persone che l'Admin aggiunge (l'Admin la vede sempre).
+    accesso_gwu_analytics = models.BooleanField(default=False)
     # Password temporanea: al primo accesso va sostituita, entro la scadenza.
     deve_cambiare_password = models.BooleanField(default=False)
     password_scadenza = models.DateTimeField(null=True, blank=True)
