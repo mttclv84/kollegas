@@ -90,5 +90,5 @@ class DestinazioneSerializer(serializers.ModelSerializer):
         fields = ['id', 'cognome', 'nome', 'edizione', 'ruolo_target', 'provenienza', 'store_partenza_nome',
                   'citta_residenza', 'preferenza_territoriale', 'preferenza_flessibile', 'preferenza_note',
                   'data_nomina', 'scadenza_trasferimento', 'store_destinazione', 'store_destinazione_nome',
-                  'destinazione_inserita_da_nome', 'destinazione_inserita_il', 'trasferimento_applicato']
-        read_only_fields = [f for f in fields if f != 'store_destinazione']
+                  'destinazione_inserita_da_nome', 'destinazione_inserita_il', 'trasferimento_applicato', 'nso']
+        read_only_fields = [f for f in fields if f not in ('store_destinazione', 'nso')]

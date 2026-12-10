@@ -214,7 +214,8 @@ class DestinazioniView(APIView):
 
 
 class DestinazioneDetailView(APIView):
-    """PATCH /gwu/destinazioni/<id>/ {store_destinazione} — solo finché il trasferimento non è fatto."""
+    """PATCH /gwu/destinazioni/<id>/ {store_destinazione} e/o {nso} — gli Area Manager scelgono il
+    negozio di destinazione e segnano se è un NSO; solo finché il trasferimento non è fatto."""
     permission_classes = [AccessoDestinazioni]
 
     @transaction.atomic
@@ -222,12 +223,17 @@ class DestinazioneDetailView(APIView):
         percorso = get_object_or_404(_queryset(), pk=pk)
         if percorso.esito_finale != 'positivo' or percorso.trasferimento_applicato:
             raise PermissionDenied('La destinazione si inserisce solo per chi ha esito positivo e non è ancora trasferito.')
-        store_id = request.data.get('store_destinazione')
-        percorso.store_destinazione = get_object_or_404(Store, pk=store_id, is_active=True) if store_id else None
-        percorso.destinazione_inserita_da = request.user
-        percorso.destinazione_inserita_il = timezone.now()
-        percorso.save(update_fields=['store_destinazione', 'destinazione_inserita_da', 'destinazione_inserita_il',
-                                     'updated_at'])
+        campi = ['updated_at']
+        if 'store_destinazione' in request.data:
+            store_id = request.data.get('store_destinazione')
+            percorso.store_destinazione = get_object_or_404(Store, pk=store_id, is_active=True) if store_id else None
+            percorso.destinazione_inserita_da = request.user
+            percorso.destinazione_inserita_il = timezone.now()
+            campi += ['store_destinazione', 'destinazione_inserita_da', 'destinazione_inserita_il']
+        if 'nso' in request.data:
+            percorso.nso = bool(request.data.get('nso'))
+            campi.append('nso')
+        percorso.save(update_fields=campi)
         applica_automatismi(percorso, autore=request.user)
         return Response(DestinazioneSerializer(percorso).data)
 

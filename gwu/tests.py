@@ -122,3 +122,17 @@ class PermessiTest(TestCase):
         utente = User.objects.get(pk=r.json()['utente'])
         self.assertTrue(utente.email.endswith('@kollegas.it'))
         self.assertEqual(utente.ruolo.nome, 'GWU RA-TM')
+
+    def test_area_sceglie_destinazione_e_nso(self):
+        u = User.objects.create_user(email='p@x.it', password='x', cognome='P', nome='P', store=self.store)
+        p = PercorsoGWU.objects.create(utente=u, cognome='P', nome='P', provenienza='INT', data_start=D(2026, 10, 5),
+                                       data_nomina=D(2026, 12, 31), esito_ra='na', esito_tm_training='positivo')
+        r = self.area.patch(f'/api/gwu/destinazioni/{p.id}/', {'nso': True}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        p.refresh_from_db()
+        self.assertTrue(p.nso)
+        self.assertIsNone(p.store_destinazione)  # NSO da solo non tocca la destinazione
+        self.area.patch(f'/api/gwu/destinazioni/{p.id}/', {'store_destinazione': self.store.id}, format='json')
+        p.refresh_from_db()
+        self.assertEqual(p.store_destinazione, self.store)
+        self.assertTrue(p.nso)
