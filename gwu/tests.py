@@ -322,6 +322,13 @@ class ValutazioniBPTest(TestCase):
         self.assertEqual([r['cognome'] for r in self.bp.get('/api/gwu/valutazioni/').json()], ['Est'])
         self.assertEqual(self.bp.get('/api/gwu/percorsi/').status_code, 403)
 
+    def test_solo_il_negozio_selezionato(self):
+        self.bp_u.negozi_gestiti.set([self.s1, self.s2])
+        self.bp_u._negozio_attivo = self.s1
+        self.assertEqual([r['cognome'] for r in self.bp.get('/api/gwu/valutazioni/').json()], ['Est'])
+        self.bp_u._negozio_attivo = self.s2  # cambia negozio in alto: vede solo quello
+        self.assertEqual([r['cognome'] for r in self.bp.get('/api/gwu/valutazioni/').json()], ['Altro'])
+
     def test_valuta_ra_e_tm(self):
         from unittest import mock
         with mock.patch('django.utils.timezone.localdate', return_value=D(2026, 12, 21)):

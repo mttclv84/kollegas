@@ -39,8 +39,9 @@ class SoloBP(BasePermission):
 
 
 def percorsi_del_bp(user):
-    negozi = list(user.negozi_gestiti.values_list('id', flat=True))
-    return (PercorsoGWU.objects.filter(store_partenza_id__in=negozi)
+    # Solo il negozio selezionato in alto (non tutti quelli che gestisce), per non confondersi.
+    from users.negozio import negozio_attivo_id
+    return (PercorsoGWU.objects.filter(store_partenza_id=negozio_attivo_id(user))
             .select_related('utente', 'utente__ruolo', 'utente__store', 'store_partenza', 'store_destinazione',
                             'valutazione_ra_da', 'valutazione_tm_da'))
 
