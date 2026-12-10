@@ -69,7 +69,7 @@ def stato_valutazione(p, oggi, blocco):
     bloccata = blocco is not None
     ra_aperta = p.provenienza == 'EST' and apertura_ra(p) <= oggi < chiusura_ra(p)
     tm_aperta = oggi >= p.data_richiesta_feedback and (p.provenienza == 'INT' or p.esito_ra == 'positivo')
-    # Dalla data del trasferimento definitivo (nomina + 1 mese + 1 giorno) VALUTA sparisce per sempre.
+    # Dalla data del trasferimento definitivo (1° del mese dopo la nomina) VALUTA sparisce per sempre.
     entro_trasferimento = oggi < p.scadenza_trasferimento
     liberi = not storico and not bloccata and p.utente_id is not None and entro_trasferimento
     return {

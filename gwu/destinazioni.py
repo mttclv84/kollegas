@@ -6,7 +6,7 @@ hanno tutte la stessa data di nomina, quindi lo stesso calendario.
 - 40 giorni prima si apre: scelgono il negozio di destinazione di chi non è negativo
   (positivo o esito ancora da arrivare), poi "Salva e blocca" l'intero blocco.
 - Per cambiare un blocco bloccato chiedono lo sblocco; l'Admin lo autorizza.
-- Alla scadenza del trasferimento (nomina + 1 mese + 1 giorno) il blocco sparisce dalla loro pagina.
+- Alla scadenza del trasferimento (1° del mese dopo la nomina) il blocco sparisce dalla loro pagina.
 Dopo "Salva e blocca" nessuno modifica più, Admin compreso: l'Admin sblocca subito (senza richiesta),
 gli altri (Area Manager, sezione) chiedono lo sblocco. Per Admin e sezione il blocco resta visibile
 finché c'è qualcuno ancora da destinare."""

@@ -16,11 +16,11 @@ D = datetime.date
 class RegoleTest(TestCase):
     def test_esempio_utente(self):
         # INT dal 7/01: nomina il 1° del mese dopo la fine (01/04), richiesta esiti 40 giorni prima,
-        # trasferimento entro nomina + 1 mese + 1 giorno.
+        # trasferimento entro il 1° del mese dopo la nomina.
         self.assertEqual(regole.fine_percorso(D(2027, 1, 7), 'INT'), D(2027, 4, 1))
         self.assertEqual(regole.fine_percorso(D(2027, 1, 16), 'INT'), D(2027, 4, 1))
         self.assertEqual(regole.data_richiesta_feedback(D(2027, 4, 1)), D(2027, 2, 20))
-        self.assertEqual(regole.scadenza_trasferimento(D(2027, 4, 1)), D(2027, 5, 2))
+        self.assertEqual(regole.scadenza_trasferimento(D(2027, 4, 1)), D(2027, 5, 1))
         # EST: 6 mesi, TM in training dal 4° mese.
         self.assertEqual(regole.fine_percorso(D(2027, 1, 7), 'EST'), D(2027, 7, 1))
         self.assertEqual(regole.inizio_tm_training(D(2027, 1, 7), 'EST'), D(2027, 4, 1))
@@ -372,11 +372,12 @@ class ValutazioniBPTest(TestCase):
     def test_valuta_sparisce_alla_data_di_trasferimento(self):
         from unittest import mock
         from .valutazioni import stato_valutazione
-        # nomina 30/04/2027 -> trasferimento entro 31/05/2027
+        # nomina 01/05/2027 -> trasferimento entro il 01/06/2027
         self.est.esito_ra = 'positivo'
-        self.assertTrue(stato_valutazione(self.est, D(2027, 5, 30), None)['valuta_tm'])
-        self.assertFalse(stato_valutazione(self.est, D(2027, 5, 30), None)['valuta_ra'])  # chiusa dal 16/02
-        self.assertFalse(stato_valutazione(self.est, D(2027, 5, 31), None)['valuta_tm'])
+        self.est.data_nomina = D(2027, 5, 1)
+        self.assertTrue(stato_valutazione(self.est, D(2027, 5, 31), None)['valuta_tm'])
+        self.assertFalse(stato_valutazione(self.est, D(2027, 5, 31), None)['valuta_ra'])  # chiusa dal 16/02
+        self.assertFalse(stato_valutazione(self.est, D(2027, 6, 1), None)['valuta_tm'])
 
 
 class FaseRANonPositivaTest(TestCase):

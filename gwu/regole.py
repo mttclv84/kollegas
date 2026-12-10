@@ -6,7 +6,7 @@ Si ragiona a mesi interi: il mese di inizio conta per intero, qualunque sia il g
 - EST: 6 mesi: 1°-3° fase RA, 4°-6° TM in training.
 La nomina a TM di ruolo cade il 1° giorno del mese dopo l'ultimo; 40 giorni prima si chiede
 l'esito ai negozi; il trasferimento nel negozio di destinazione va fatto entro
-nomina + 1 mese + 1 giorno."""
+il 1° del mese dopo la nomina."""
 import calendar
 import datetime
 
@@ -53,8 +53,8 @@ def data_richiesta_feedback(data_nomina):
 
 
 def scadenza_trasferimento(data_nomina):
-    """Entro quando la persona deve essere nel negozio di destinazione."""
-    return aggiungi_mesi(data_nomina, 1) + datetime.timedelta(days=1)
+    """Entro quando la persona deve essere nel negozio di destinazione: il 1° del mese dopo la nomina."""
+    return aggiungi_mesi(primo_del_mese(data_nomina), 1)
 
 
 def mese_del_percorso(data_start, oggi):

@@ -6,7 +6,7 @@ modello) e lascia una traccia nel Percorso di crescita della persona (Developmen
   successivo all'esito (downgrade_dal). Il profilo NON si disattiva.
 - Nomina (1° giorno dopo il 3°/6° mese) con esito positivo: "Team Manager"
   ("Team Visual Manager" per i VM).
-- Scadenza del trasferimento (nomina + 1 mese + 1 giorno): passa al negozio di destinazione.
+- Scadenza del trasferimento (1° del mese dopo la nomina): passa al negozio di destinazione.
 
 Non c'è uno schedulatore: girano alla prima richiesta API del giorno (vedi ehs.middleware)
 e subito dopo ogni modifica di un percorso."""
