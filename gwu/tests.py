@@ -267,16 +267,26 @@ class BlocchiDestinazioniTest(TestCase):
             self.area.patch(f'/api/gwu/destinazioni/{self.attesa.id}/', {'store_destinazione': self.s.id}, format='json')
             self.assertEqual(self.area.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json').status_code, 200)
             self.assertEqual(self.area.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'nso': True}, format='json').status_code, 403)
-            self.assertEqual(self.admin.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'nso': True}, format='json').status_code, 200)
-            self.assertEqual(self.admin.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json').status_code, 200)
-            g = self.dest.gruppi(self.area_u)[0]
-            self.assertTrue(g['bloccato_da_admin'])  # ultimo salvataggio: Admin
+            # Bloccata: non modifica più nessuno, nemmeno l'Admin.
+            self.assertEqual(self.admin.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'nso': True}, format='json').status_code, 403)
+            self.assertEqual(self.area.post('/api/gwu/destinazioni/sblocca/', {'chiave': chiave}, format='json').status_code, 403)
             self.area.post('/api/gwu/destinazioni/sblocco/', {'chiave': chiave, 'motivo': 'cambio'}, format='json')
             richieste = self.admin.get('/api/gwu/sblocchi/').json()
             self.assertEqual(richieste[0]['motivo'], 'cambio')
             self.assertEqual(self.area.post(f'/api/gwu/sblocchi/{richieste[0]["id"]}/', {'approva': True}, format='json').status_code, 403)
             self.admin.post(f'/api/gwu/sblocchi/{richieste[0]["id"]}/', {'approva': True}, format='json')
             self.assertEqual(self.area.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'nso': False}, format='json').status_code, 200)
+
+    def test_admin_sblocca_subito(self):
+        from unittest import mock
+        from .models import BloccoDestinazioni
+        with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 20)):
+            chiave = self.dest.gruppi(self.admin_u)[0]['chiave']
+            BloccoDestinazioni.objects.create(edizione='12.26', provenienza='INT', data_nomina=D(2027, 2, 28), bloccato_da=self.area_u)
+            self.assertTrue(self.dest.gruppi(self.admin_u)[0]['puo_sbloccare'])
+            self.assertEqual(self.admin.post('/api/gwu/destinazioni/sblocca/', {'chiave': chiave}, format='json').status_code, 200)
+            self.assertFalse(BloccoDestinazioni.objects.exists())
+            self.assertEqual(self.admin.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'nso': True}, format='json').status_code, 200)
 
 
 class ValutazioniBPTest(TestCase):

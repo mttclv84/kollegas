@@ -267,21 +267,32 @@ class SalvaBloccaView(APIView):
 
     def post(self, request):
         gruppo = trova_gruppo(request.data.get('chiave'), request.user)
-        if gruppo is None or not (gruppo['puo_bloccare'] or gruppo['puo_risalvare']):
+        if gruppo is None or not gruppo['puo_bloccare']:
             raise PermissionDenied('Questa edizione non si può bloccare adesso.')
         mancanti = [f'{p.cognome} {p.nome}' for p in gruppo['persone'] if da_destinare(p) and not p.store_destinazione_id]
         if mancanti:
             return Response({'detail': 'Manca la destinazione di: ' + ', '.join(mancanti)},
                             status=status.HTTP_400_BAD_REQUEST)
-        blocco, nuovo = BloccoDestinazioni.objects.get_or_create(
+        BloccoDestinazioni.objects.get_or_create(
             edizione=gruppo['edizione'], provenienza=gruppo['provenienza'], data_nomina=gruppo['data_nomina'],
             defaults={'bloccato_da': request.user})
-        if not nuovo:
-            # Nuovo salvataggio su un blocco già chiuso (Admin o sezione): resta chi ha salvato per ultimo.
-            blocco.bloccato_da = request.user
-            blocco.bloccato_il = timezone.now()
-            blocco.save(update_fields=['bloccato_da', 'bloccato_il'])
-        return Response({'stato': blocco.stato})
+        return Response({'stato': 'bloccato'})
+
+
+class SbloccaView(APIView):
+    """POST /gwu/destinazioni/sblocca/ {chiave} — solo Admin: riapre subito l'edizione (anche se c'è
+    una richiesta in attesa, che così si considera accolta)."""
+    permission_classes = [AccessoDestinazioni]
+
+    def post(self, request):
+        if request.user.livello_accesso != 'admin':
+            raise PermissionDenied("Solo l'Admin sblocca: usa Richiedi sblocco.")
+        gruppo = trova_gruppo(request.data.get('chiave'), request.user)
+        if gruppo is None or not gruppo['puo_sbloccare']:
+            raise PermissionDenied('Edizione non bloccata.')
+        BloccoDestinazioni.objects.filter(edizione=gruppo['edizione'], provenienza=gruppo['provenienza'],
+                                          data_nomina=gruppo['data_nomina']).delete()
+        return Response({'stato': 'aperto'})
 
 
 class RichiestaSbloccoView(APIView):

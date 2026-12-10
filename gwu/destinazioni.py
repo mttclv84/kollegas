@@ -7,8 +7,9 @@ hanno tutte la stessa data di nomina, quindi lo stesso calendario.
   (positivo o esito ancora da arrivare), poi "Salva e blocca" l'intero blocco.
 - Per cambiare un blocco bloccato chiedono lo sblocco; l'Admin lo autorizza.
 - Alla scadenza del trasferimento (nomina + 1 mese + 1 giorno) il blocco sparisce dalla loro pagina.
-L'Admin e chi ha la sezione Percorsi GWU modificano sempre, anche a blocco chiuso; per loro il blocco
-resta visibile finché c'è qualcuno ancora da destinare."""
+Dopo "Salva e blocca" nessuno modifica più, Admin compreso: l'Admin sblocca subito (senza richiesta),
+gli altri (Area Manager, sezione) chiedono lo sblocco. Per Admin e sezione il blocco resta visibile
+finché c'è qualcuno ancora da destinare."""
 import datetime
 from collections import defaultdict
 
@@ -55,18 +56,21 @@ def gruppi(user, oggi=None):
         if oggi >= scadenza and not (sezione and ancora_da_fare):
             continue
         blocco = blocchi.get(chiave)
-        if sezione:
+        # Dopo "Salva e blocca" nessuno modifica più, Admin compreso, finché l'Admin non sblocca.
+        if blocco is not None:
+            modificabile = False
+        elif sezione:
             modificabile = True
         else:
-            modificabile = aperto_dal <= oggi < scadenza and blocco is None
+            modificabile = aperto_dal <= oggi < scadenza
         risultato.append({
             'chiave': chiave, 'edizione': primo.edizione, 'provenienza': primo.provenienza,
             'data_nomina': nomina, 'visibile_dal': visibile_dal, 'aperto_dal': aperto_dal,
             'scadenza_trasferimento': scadenza, 'aperto': oggi >= aperto_dal,
             'modificabile': modificabile,
             'puo_bloccare': blocco is None and (sezione or modificabile),
-            # Admin e sezione possono risalvare un blocco già chiuso (diventa il loro "ultimo salvataggio").
-            'puo_risalvare': blocco is not None and sezione,
+            # Solo l'Admin sblocca, subito e senza richiesta; gli altri chiedono lo sblocco.
+            'puo_sbloccare': blocco is not None and user.livello_accesso == 'admin',
             'stato': blocco.stato if blocco else 'aperto',
             'bloccato_da': blocco.bloccato_da.nome_completo if blocco and blocco.bloccato_da else '',
             'bloccato_da_email': blocco.bloccato_da.email if blocco and blocco.bloccato_da else '',
