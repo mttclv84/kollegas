@@ -78,7 +78,7 @@ def leggi_righe(dati):
 def _riga(u):
     return {'id': u.id, 'cognome': u.cognome, 'nome': u.nome, 'store': u.store_id,
             'store_nome': u.store.nome if u.store else None, 'attivo': u.is_active,
-            'mansioni': [m.nome for m in u.ehs_mansioni.all()]}
+            'mansioni': [m.nome for m in u.ehs_mansioni.all()], 'mansioni_ids': [m.id for m in u.ehs_mansioni.all()]}
 
 
 class RetailAssistantView(APIView):
