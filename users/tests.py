@@ -799,3 +799,32 @@ class VisualizzaComeTest(TestCase):
         come = APIClient()
         come.credentials(HTTP_AUTHORIZATION=f'Bearer {token}')
         self.assertEqual(come.get('/api/me/').status_code, 401)
+
+
+class MatricolaRichiesteCreazioneTest(TestCase):
+    """Due richieste di creazione aperte insieme non devono prendere la stessa email."""
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+        from .models import RichiestaCreazioneProfilo
+        self.R = RichiestaCreazioneProfilo
+        self.admin = User.objects.create_user(email='adm@x.it', password='x', cognome='A', nome='A',
+                                              livello_accesso='admin', codice_matricola='00100')
+        self.c = APIClient(); self.c.force_authenticate(self.admin)
+
+    def test_numero_successivo_conta_le_richieste_in_attesa(self):
+        primo = self.c.get('/api/users/next-matricola/').data['codice_matricola']
+        self.R.objects.create(richiedente=self.admin, cognome='Di Biase', nome='X',
+                              email=f'{primo}@kollegas.it', codice_matricola=primo)
+        secondo = self.c.get('/api/users/next-matricola/').data['codice_matricola']
+        self.assertEqual(primo, '00101'); self.assertEqual(secondo, '00102')
+
+    def test_approvazione_riassegna_email_automatica_occupata(self):
+        a = self.R.objects.create(richiedente=self.admin, cognome='Di Biase', nome='X',
+                                  email='00101@kollegas.it', codice_matricola='00101')
+        b = self.R.objects.create(richiedente=self.admin, cognome='Fiorillo', nome='Y',
+                                  email='00101@kollegas.it', codice_matricola='00101')
+        self.assertEqual(self.c.patch(f'/api/richieste-creazione/{a.id}/', {'stato': 'approvata'}, format='json').status_code, 200)
+        r = self.c.patch(f'/api/richieste-creazione/{b.id}/', {'stato': 'approvata'}, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertTrue(User.objects.filter(cognome='Fiorillo', email='00102@kollegas.it', codice_matricola='00102').exists())

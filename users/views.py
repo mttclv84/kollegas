@@ -760,24 +760,21 @@ class StatsExportView(APIView):
         return response
 
 
+def prossima_matricola_libera():
+    """Il numero più alto + 1, a 5 cifre, contando sia i profili sia le richieste di
+    creazione ancora in attesa: due richieste aperte insieme non prendono lo stesso numero."""
+    numeri = list(User.objects.exclude(codice_matricola='').values_list('codice_matricola', flat=True))
+    numeri += list(RichiestaCreazioneProfilo.objects.filter(stato='pending')
+                   .exclude(codice_matricola='').values_list('codice_matricola', flat=True))
+    massimo = max((int(m) for m in numeri if str(m).isdigit()), default=0)
+    return str(massimo + 1).zfill(5)
+
+
 class NextMatricolaView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        from django.db.models import Max
-        matricole = (
-            User.objects
-            .exclude(codice_matricola='')
-            .values_list('codice_matricola', flat=True)
-        )
-        max_num = 0
-        for m in matricole:
-            try:
-                max_num = max(max_num, int(m))
-            except (ValueError, TypeError):
-                pass
-        next_num = max_num + 1
-        codice = str(next_num).zfill(5)
+        codice = prossima_matricola_libera()
         return Response({
             'codice_matricola': codice,
             'email': f'{codice}@kollegas.it',
@@ -856,7 +853,16 @@ class RichiestaCreazionoProfiloDetailView(APIView):
             return Response({'detail': 'Stato non valido. Usare "approvata" o "rifiutata".'}, status=400)
 
         if nuovo_stato == 'approvata':
-            if User.objects.filter(email=richiesta.email).exists():
+            # Email automatica (<matricola>@kollegas.it) già presa da un profilo creato nel frattempo:
+            # si assegna in automatico il primo numero libero, invece di bloccare l'approvazione.
+            automatica = richiesta.email.lower() == f'{richiesta.codice_matricola}@kollegas.it'.lower()
+            occupata = (User.objects.filter(email__iexact=richiesta.email).exists()
+                        or (richiesta.codice_matricola and
+                            User.objects.filter(codice_matricola=richiesta.codice_matricola).exists()))
+            if automatica and occupata:
+                richiesta.codice_matricola = prossima_matricola_libera()
+                richiesta.email = f'{richiesta.codice_matricola}@kollegas.it'
+            if User.objects.filter(email__iexact=richiesta.email).exists():
                 return Response({'detail': f'Email {richiesta.email} già registrata.'}, status=400)
             new_user = User(
                 cognome=richiesta.cognome,

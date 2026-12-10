@@ -53,12 +53,9 @@ def _queryset():
 
 
 def prossima_matricola():
-    """Stessa numerazione di Gestione Account: il numero più alto + 1, a 5 cifre."""
-    massimo = 0
-    for m in User.objects.exclude(codice_matricola='').values_list('codice_matricola', flat=True):
-        if str(m).isdigit():
-            massimo = max(massimo, int(m))
-    return str(massimo + 1).zfill(5)
+    """Stessa numerazione di Gestione Account (conta anche le richieste di creazione in attesa)."""
+    from users.views import prossima_matricola_libera
+    return prossima_matricola_libera()
 
 
 def crea_profilo(cognome, nome, sesso, store, attivo=True, codice=None, ruolo=None):
