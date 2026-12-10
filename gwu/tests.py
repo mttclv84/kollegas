@@ -328,3 +328,11 @@ class ValutazioniBPTest(TestCase):
         with mock.patch('django.utils.timezone.localdate', return_value=D(2026, 12, 22)):
             r = self.bp.post(f'/api/gwu/valutazioni/{self.est.id}/valuta/', {'fase': 'ra', 'esito': 'negativo'}, format='json')
             self.assertEqual(r.json()['downgrade_dal'], '2027-01-01')
+
+    def test_valuta_sparisce_alla_data_di_trasferimento(self):
+        from unittest import mock
+        from .valutazioni import stato_valutazione
+        # nomina 30/04/2027 -> trasferimento entro 31/05/2027
+        self.assertTrue(stato_valutazione(self.est, D(2027, 5, 30), None)['valuta_ra'])
+        self.assertFalse(stato_valutazione(self.est, D(2027, 5, 31), None)['valuta_ra'])
+        self.assertFalse(stato_valutazione(self.est, D(2027, 5, 31), None)['valuta_tm'])

@@ -3,7 +3,7 @@
 - Ogni P&C BP vede solo le persone con negozio di partenza tra i suoi negozi (anche dopo che si
   sono spostate: è lo storico del negozio). Nei 12 mesi le valuta, poi le trova nello Storico.
 - VALUTA si attiva 40 giorni prima della fine di una fase e resta attivo finché la valutazione non
-  si blocca:
+  si blocca, e comunque mai dalla data del trasferimento definitivo in poi:
   - fase RA (solo EST, fine del 3° mese): esito + commento;
   - TM in training (nomina): esito + store consigliato (alto/medio/basso flusso) + commento.
 - La valutazione si può rifare finché gli Area Manager non salvano e bloccano l'edizione
@@ -60,13 +60,15 @@ def stato_valutazione(p, oggi, blocco):
     bloccata = blocco is not None
     ra_aperta = p.provenienza == 'EST' and oggi >= apertura_ra(p)
     tm_aperta = oggi >= p.data_richiesta_feedback and (p.provenienza == 'INT' or p.esito_ra == 'positivo')
-    liberi = not storico and not bloccata and p.utente_id is not None
+    # Dalla data del trasferimento definitivo (nomina + 1 mese + 1 giorno) VALUTA sparisce per sempre.
+    entro_trasferimento = oggi < p.scadenza_trasferimento
+    liberi = not storico and not bloccata and p.utente_id is not None and entro_trasferimento
     return {
         'valuta_ra': liberi and ra_aperta and p.esito_tm_training == '',
         'valuta_tm': liberi and tm_aperta,
         'ra_dal': apertura_ra(p) if p.provenienza == 'EST' else None,
         'tm_dal': p.data_richiesta_feedback,
-        'bloccata': bloccata and not storico,
+        'bloccata': bloccata and not storico and entro_trasferimento,  # dopo il trasferimento niente sblocco
         'sblocco_richiesto': bool(blocco and blocco.stato == 'richiesta'),
     }
 
