@@ -104,7 +104,7 @@ class DestinazioneSerializer(serializers.ModelSerializer):
     class Meta:
         model = PercorsoGWU
         fields = ['id', 'cognome', 'nome', 'edizione', 'ruolo_target', 'provenienza', 'store_partenza_nome',
-                  'citta_residenza', 'preferenza_territoriale', 'preferenza_flessibile', 'preferenza_note',
+                  'citta_origine', 'citta_residenza', 'preferenza_territoriale', 'preferenza_flessibile', 'preferenza_note',
                   'data_nomina', 'scadenza_trasferimento', 'store_destinazione', 'store_destinazione_nome',
                   'destinazione_inserita_da_nome', 'destinazione_inserita_il', 'trasferimento_applicato', 'nso',
                   'store_consigliato', 'downgrade_dal', 'esito_applicato']
