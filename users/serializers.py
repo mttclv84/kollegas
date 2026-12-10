@@ -249,17 +249,24 @@ class RichiestaCreazionoProfiloSerializer(serializers.ModelSerializer):
     def get_richiedente_profilo(self, obj):
         return etichetta_profilo(obj.richiedente)
 
+    def validate(self, attrs):
+        # Nelle nuove richieste il ruolo è obbligatorio: chi approva deve sempre vederlo.
+        if self.instance is None and not attrs.get('ruolo'):
+            raise serializers.ValidationError({'ruolo': 'Indica il ruolo del nuovo profilo.'})
+        return attrs
+
 
 class RichiestaEliminazioneProfiloSerializer(serializers.ModelSerializer):
     richiedente_nome = serializers.CharField(source='richiedente.nome_completo', read_only=True)
     richiedente_store = serializers.SerializerMethodField()
     richiedente_profilo = serializers.SerializerMethodField()
     target_livello = serializers.CharField(source='target_user.livello_accesso', read_only=True, default='')
+    target_ruolo = serializers.CharField(source='target_user.ruolo.nome', read_only=True, default='')
 
     class Meta:
         model = RichiestaEliminazioneProfilo
         fields = [
-            'id', 'target_user', 'target_livello', 'richiedente', 'richiedente_nome', 'richiedente_store',
+            'id', 'target_user', 'target_livello', 'target_ruolo', 'richiedente', 'richiedente_nome', 'richiedente_store',
             'richiedente_profilo', 'snap_nome', 'stato', 'visto_ho', 'visto_store',
             'processed_by', 'processed_at', 'created_at',
         ]
