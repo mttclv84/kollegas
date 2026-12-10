@@ -85,8 +85,13 @@ class AutomatismiTest(TestCase):
         p = self.percorso()
         applica_automatismi(p, D(2027, 1, 10))
         p.esito_tm_training = 'dimesso'
+        p.downgrade_dal = D(2027, 3, 1)  # esito dato a febbraio: downgrade dal 1° marzo
         p.save()
+        self.assertEqual(p.downgrade_dal, D(2027, 3, 1))
         applica_automatismi(p, D(2027, 2, 10))
+        self.u.refresh_from_db()
+        self.assertEqual(self.u.ruolo.nome, 'GWU RA-TM')  # non ancora
+        applica_automatismi(p, D(2027, 3, 1))
         self.u.refresh_from_db()
         self.assertEqual(self.u.ruolo.nome, 'Retail Assistant')
         self.assertTrue(self.u.is_active)
@@ -272,3 +277,54 @@ class BlocchiDestinazioniTest(TestCase):
             self.assertEqual(self.area.post(f'/api/gwu/sblocchi/{richieste[0]["id"]}/', {'approva': True}, format='json').status_code, 403)
             self.admin.post(f'/api/gwu/sblocchi/{richieste[0]["id"]}/', {'approva': True}, format='json')
             self.assertEqual(self.area.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'nso': False}, format='json').status_code, 200)
+
+
+class ValutazioniBPTest(TestCase):
+    """P&C BP: vede solo le persone dei suoi negozi e le valuta con VALUTA nelle finestre dei 40 giorni."""
+
+    def setUp(self):
+        self.s1 = Store.objects.create(nome='Arese', comune='Arese', provincia='MI', codice_store='270', email_store='a@s.it')
+        self.s2 = Store.objects.create(nome='Firenze', comune='Firenze', provincia='FI', codice_store='271', email_store='f@s.it')
+        self.bp_u = User.objects.create_user(email='bp@x.it', password='x', cognome='B', nome='P', livello_accesso='pcbp')
+        self.bp_u.negozi_gestiti.set([self.s1])
+        self.bp = APIClient()
+        self.bp.force_authenticate(self.bp_u)
+        u = User.objects.create_user(email='e@x.it', password='x', cognome='Est', nome='Uno', store=self.s1)
+        # EST da novembre 2026: fine RA 31/01/27 (VALUTA RA dal 22/12), nomina 30/04/27 (VALUTA TM dal 21/03)
+        self.est = PercorsoGWU.objects.create(utente=u, cognome='Est', nome='Uno', provenienza='EST', edizione='11.26',
+                                              data_start=D(2026, 11, 2), data_nomina=D(2027, 4, 30), store_partenza=self.s1)
+        PercorsoGWU.objects.create(cognome='Altro', nome='Negozio', provenienza='INT', edizione='11.26', esito_ra='na',
+                                   data_start=D(2026, 11, 2), data_nomina=D(2027, 1, 31), store_partenza=self.s2)
+
+    def test_vede_solo_i_suoi_negozi(self):
+        self.assertEqual([r['cognome'] for r in self.bp.get('/api/gwu/valutazioni/').json()], ['Est'])
+        self.assertEqual(self.bp.get('/api/gwu/percorsi/').status_code, 403)
+
+    def test_valuta_ra_e_tm(self):
+        from unittest import mock
+        with mock.patch('django.utils.timezone.localdate', return_value=D(2026, 12, 21)):
+            r = self.bp.post(f'/api/gwu/valutazioni/{self.est.id}/valuta/', {'fase': 'ra', 'esito': 'positivo'}, format='json')
+            self.assertEqual(r.status_code, 403)  # prima dei 40 giorni
+        with mock.patch('django.utils.timezone.localdate', return_value=D(2026, 12, 22)):
+            r = self.bp.post(f'/api/gwu/valutazioni/{self.est.id}/valuta/',
+                             {'fase': 'ra', 'esito': 'positivo', 'commento': 'Ottima'}, format='json')
+            self.assertEqual(r.status_code, 200, r.content)
+            self.assertEqual(r.json()['commento_ra'], 'Ottima')
+        with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 3, 21)):
+            r = self.bp.post(f'/api/gwu/valutazioni/{self.est.id}/valuta/', {'fase': 'tm', 'esito': 'positivo'}, format='json')
+            self.assertEqual(r.status_code, 400)  # manca lo store consigliato
+            r = self.bp.post(f'/api/gwu/valutazioni/{self.est.id}/valuta/',
+                             {'fase': 'tm', 'esito': 'positivo', 'store_consigliato': 'alto'}, format='json')
+            self.assertEqual(r.json()['store_consigliato'], 'alto')
+            # Gli Area Manager salvano e bloccano l'edizione: la valutazione non si cambia più.
+            from .models import BloccoDestinazioni
+            BloccoDestinazioni.objects.create(edizione='11.26', provenienza='EST', data_nomina=D(2027, 4, 30))
+            r = self.bp.post(f'/api/gwu/valutazioni/{self.est.id}/valuta/', {'fase': 'tm', 'esito': 'negativo'}, format='json')
+            self.assertEqual(r.status_code, 403)
+            self.assertEqual(self.bp.post(f'/api/gwu/valutazioni/{self.est.id}/sblocco/', {'motivo': 'errore'}, format='json').status_code, 200)
+
+    def test_negativo_downgrade_dal_mese_dopo(self):
+        from unittest import mock
+        with mock.patch('django.utils.timezone.localdate', return_value=D(2026, 12, 22)):
+            r = self.bp.post(f'/api/gwu/valutazioni/{self.est.id}/valuta/', {'fase': 'ra', 'esito': 'negativo'}, format='json')
+            self.assertEqual(r.json()['downgrade_dal'], '2027-01-01')

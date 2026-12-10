@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import valutazioni, views
 
 urlpatterns = [
     path('gwu/accesso/', views.AccessoView.as_view()),
@@ -21,4 +21,7 @@ urlpatterns = [
     path('gwu/configurazione/', views.ConfigurazioneView.as_view()),
     path('gwu/accessi/', views.AccessiView.as_view()),
     path('gwu/accessi/<int:pk>/', views.AccessoUtenteView.as_view()),
+    path('gwu/valutazioni/', valutazioni.ValutazioniView.as_view()),
+    path('gwu/valutazioni/<int:pk>/valuta/', valutazioni.ValutaView.as_view()),
+    path('gwu/valutazioni/<int:pk>/sblocco/', valutazioni.SbloccoValutazioneView.as_view()),
 ]

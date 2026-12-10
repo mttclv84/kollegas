@@ -62,6 +62,17 @@ class PercorsoGWU(models.Model):
 
     # Richiesta dell'esito ai negozi (Excel o, in futuro, ai P&C BP).
     feedback_richiesto_il = models.DateField(null=True, blank=True)
+    # Valutazioni dei P&C BP del negozio di partenza (pulsante VALUTA).
+    FLUSSO_CHOICES = [('alto', 'Alto flusso'), ('medio', 'Medio flusso'), ('basso', 'Basso flusso')]
+    commento_ra = models.TextField(blank=True)
+    commento_tm = models.TextField(blank=True)
+    store_consigliato = models.CharField(max_length=6, choices=FLUSSO_CHOICES, blank=True)
+    valutazione_ra_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    valutazione_ra_il = models.DateTimeField(null=True, blank=True)
+    valutazione_tm_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    valutazione_tm_il = models.DateTimeField(null=True, blank=True)
+    # Esito negativo: il ritorno a Retail Assistant scatta dal 1° del mese successivo all'esito.
+    downgrade_dal = models.DateField(null=True, blank=True)
     # Automatismi già eseguiti (ognuno una volta sola).
     ruolo_inizio_applicato = models.BooleanField(default=False)
     esito_applicato = models.BooleanField(default=False)
@@ -77,6 +88,13 @@ class PercorsoGWU(models.Model):
 
     def __str__(self):
         return f'{self.cognome} {self.nome} ({self.edizione})'
+
+    def save(self, *args, **kwargs):
+        from django.utils import timezone
+        self.aggiorna_downgrade(timezone.localdate())
+        if kwargs.get('update_fields') is not None:
+            kwargs['update_fields'] = list(set(kwargs['update_fields']) | {'downgrade_dal'})
+        super().save(*args, **kwargs)
 
     # --- Calendario ---
     @property
@@ -118,6 +136,20 @@ class PercorsoGWU(models.Model):
         if oggi < regole.inizio_tm_training(self.data_start, self.provenienza):
             return 'ra'
         return 'tm_training'
+
+    def aggiorna_downgrade(self, oggi):
+        """Da chiamare quando cambiano gli esiti: con un esito negativo il ritorno a Retail Assistant
+        è fissato al 1° del mese successivo; se l'esito torna non negativo, non c'è più."""
+        if self.esito_negativo:
+            if not self.downgrade_dal:
+                self.downgrade_dal = regole.aggiungi_mesi(regole.primo_del_mese(oggi), 1)
+        else:
+            self.downgrade_dal = None
+
+    @property
+    def fine_fase_ra(self):
+        """Solo EST: ultimo giorno del 3° mese."""
+        return regole.inizio_tm_training(self.data_start, 'EST') - regole.datetime.timedelta(days=1)
 
     def aperto(self, oggi):
         """Il percorso guida ancora l'account: dall'inizio fino al trasferimento nel negozio di destinazione,

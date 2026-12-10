@@ -49,7 +49,7 @@ class SoloAdmin(BasePermission):
 def _queryset():
     return PercorsoGWU.objects.select_related(
         'utente', 'utente__ruolo', 'utente__store', 'store_partenza', 'store_destinazione',
-        'destinazione_inserita_da')
+        'destinazione_inserita_da', 'valutazione_ra_da', 'valutazione_tm_da')
 
 
 def prossima_matricola():
@@ -83,6 +83,7 @@ class AccessoView(APIView):
         return Response({
             'sezione': sezione,
             'destinazioni': ha_destinazioni(request.user),
+            'valutazioni': request.user.livello_accesso == 'pcbp',
             'gestione_accessi': request.user.livello_accesso == 'admin',
             'link_sharepoint': config.link_sharepoint if sezione else '',
             # Pallino nel menu: richieste di sblocco delle destinazioni da decidere (Admin).

@@ -16,6 +16,8 @@ class PercorsoGWUSerializer(serializers.ModelSerializer):
     utente_ruolo = serializers.CharField(source='utente.ruolo.nome', read_only=True, default='')
     utente_store = serializers.CharField(source='utente.store.nome', read_only=True, default='')
     fase = serializers.SerializerMethodField()
+    valutazione_ra_da_nome = serializers.CharField(source='valutazione_ra_da.nome_completo', read_only=True, default='')
+    valutazione_tm_da_nome = serializers.CharField(source='valutazione_tm_da.nome_completo', read_only=True, default='')
     aperto = serializers.SerializerMethodField()
     in_storico = serializers.SerializerMethodField()
     esito_finale = serializers.CharField(read_only=True)
@@ -35,12 +37,14 @@ class PercorsoGWUSerializer(serializers.ModelSerializer):
             'preferenza_note', 'store_destinazione', 'store_destinazione_nome', 'store_destinazione_codice',
             'destinazione_inserita_da_nome', 'destinazione_inserita_il', 'nso', 'data_nomina',
             'conferma_trasferimento', 'conferma_ti', 'rinuncia_ti', 'attivo_dopo_nomina', 'data_uscita', 'note',
-            'feedback_richiesto_il', 'ruolo_inizio_applicato', 'esito_applicato', 'trasferimento_applicato',
+            'feedback_richiesto_il', 'commento_ra', 'commento_tm', 'store_consigliato', 'valutazione_ra_da_nome',
+            'valutazione_ra_il', 'valutazione_tm_da_nome', 'valutazione_tm_il', 'downgrade_dal', 'ruolo_inizio_applicato', 'esito_applicato', 'trasferimento_applicato',
             'utente_attivo', 'utente_ruolo', 'utente_store', 'fase', 'aperto', 'in_storico', 'esito_finale', 'seniority_mesi',
             'mese_percorso', 'data_richiesta_feedback', 'scadenza_trasferimento', 'crea_profilo',
             'created_at', 'updated_at',
         ]
-        read_only_fields = ['destinazione_inserita_il', 'feedback_richiesto_il', 'ruolo_inizio_applicato',
+        read_only_fields = ['destinazione_inserita_il', 'feedback_richiesto_il', 'downgrade_dal',
+                            'commento_ra', 'commento_tm', 'store_consigliato', 'valutazione_ra_il', 'valutazione_tm_il', 'ruolo_inizio_applicato',
                             'esito_applicato', 'trasferimento_applicato', 'created_at', 'updated_at']
         extra_kwargs = {'data_nomina': {'required': False}}
 
@@ -98,5 +102,6 @@ class DestinazioneSerializer(serializers.ModelSerializer):
         fields = ['id', 'cognome', 'nome', 'edizione', 'ruolo_target', 'provenienza', 'store_partenza_nome',
                   'citta_residenza', 'preferenza_territoriale', 'preferenza_flessibile', 'preferenza_note',
                   'data_nomina', 'scadenza_trasferimento', 'store_destinazione', 'store_destinazione_nome',
-                  'destinazione_inserita_da_nome', 'destinazione_inserita_il', 'trasferimento_applicato', 'nso']
+                  'destinazione_inserita_da_nome', 'destinazione_inserita_il', 'trasferimento_applicato', 'nso',
+                  'store_consigliato', 'downgrade_dal', 'esito_applicato']
         read_only_fields = [f for f in fields if f not in ('store_destinazione', 'nso')]

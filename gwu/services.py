@@ -2,8 +2,8 @@
 modello) e lascia una traccia nel Percorso di crescita della persona (Development).
 
 - Inizio percorso: ruolo "GWU RA-TM".
-- Esito negativo (negativo, dimesso, interruzione, pdp): torna "Retail Assistant".
-  Il profilo NON si disattiva.
+- Esito negativo (negativo, dimesso, interruzione, pdp): torna "Retail Assistant" dal 1° del mese
+  successivo all'esito (downgrade_dal). Il profilo NON si disattiva.
 - Nomina (ultimo giorno del 3°/6° mese) con esito positivo: "Team Manager"
   ("Team Visual Manager" per i VM).
 - Scadenza del trasferimento (nomina + 1 mese + 1 giorno): passa al negozio di destinazione.
@@ -72,7 +72,9 @@ def applica_automatismi(percorso, oggi=None, autore=None):
 
     if not percorso.esito_applicato:
         esito = percorso.esito_finale
-        if esito and esito != 'positivo':
+        if esito and esito != 'positivo' and oggi < (percorso.downgrade_dal or oggi):
+            pass  # esito negativo: il ritorno a Retail Assistant scatta dal 1° del mese successivo
+        elif esito and esito != 'positivo':
             if _cambia_ruolo(utente, RUOLO_USCITA, oggi, 'cambio_ruolo',
                              f'{etichetta}: esito "{dict(PercorsoGWU.ESITO_CHOICES)[esito]}"', autore):
                 fatto.append(f'ruolo {RUOLO_USCITA}')
