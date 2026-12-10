@@ -66,3 +66,12 @@ def mesi_tra(da, a):
         return 0
     mesi = (a.year - da.year) * 12 + a.month - da.month
     return mesi - 1 if a.day < da.day else mesi
+
+
+MESI_IN_ELENCO = 12
+
+
+def data_ingresso_storico(data_start):
+    """Dal 13° mese dall'inizio (mesi interi, come per il percorso) il nome passa nello Storico GWU.
+    Es. start 7/01/2027 -> Storico dal 1/01/2028."""
+    return aggiungi_mesi(primo_del_mese(data_start), MESI_IN_ELENCO)

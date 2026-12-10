@@ -25,6 +25,10 @@ class RegoleTest(TestCase):
         self.assertEqual(regole.inizio_tm_training(D(2027, 1, 7), 'EST'), D(2027, 4, 1))
         self.assertEqual(regole.fine_percorso(D(2026, 11, 2), 'EST'), D(2027, 4, 30))
 
+    def test_storico_dopo_12_mesi(self):
+        self.assertEqual(regole.data_ingresso_storico(D(2027, 1, 7)), D(2028, 1, 1))
+        self.assertEqual(regole.data_ingresso_storico(D(2025, 12, 1)), D(2026, 12, 1))
+
     def test_mesi(self):
         self.assertEqual(regole.mese_del_percorso(D(2027, 1, 31), D(2027, 2, 1)), 2)
         self.assertEqual(regole.mesi_tra(D(2024, 5, 1), D(2024, 11, 30)), 6)

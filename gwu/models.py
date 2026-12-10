@@ -126,6 +126,11 @@ class PercorsoGWU(models.Model):
             return False
         return not (self.fase(oggi) == 'nominato' and self.trasferimento_applicato)
 
+    def in_storico(self, oggi):
+        """Regola della sezione (10/12/2026): dopo 12 mesi dall'inizio il nome passa nello Storico GWU,
+        qualunque sia l'esito. L'account Kollegas invece resta com'è (si disattiva solo a mano)."""
+        return oggi >= regole.data_ingresso_storico(self.data_start)
+
     def seniority_mesi(self, oggi):
         """Mesi da TM di ruolo (fino all'uscita, se c'è)."""
         if self.esito_finale != 'positivo' or oggi < self.data_nomina:
