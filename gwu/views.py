@@ -20,7 +20,7 @@ from users.models import Role, User
 
 from .destinazioni import da_destinare, gruppi, gruppo_di, ha_sezione, trova_gruppo
 from .excel import excel_feedback, excel_percorsi
-from .models import BloccoDestinazioni, ConfigurazioneGWU, PercorsoGWU
+from .models import BloccoDestinazioni, ComunicazioneDestinazioni, ConfigurazioneGWU, PercorsoGWU
 from .serializers import DestinazioneSerializer, PercorsoGWUSerializer
 from .services import RUOLO_PERCORSO, applica_automatismi, attiva_se_in_percorso, fasi_in_corso
 
@@ -291,6 +291,26 @@ class SbloccaView(APIView):
         BloccoDestinazioni.objects.filter(edizione=gruppo['edizione'], provenienza=gruppo['provenienza'],
                                           data_nomina=gruppo['data_nomina']).delete()
         return Response({'stato': 'aperto'})
+
+
+class ComunicazioneView(APIView):
+    """POST /gwu/destinazioni/comunicazione/ {chiave} — solo Admin: accende o spegne la scritta
+    "COMUNICAZIONE INVIATA AGLI STORE" sul blocco, senza nessun vincolo di blocco."""
+    permission_classes = [AccessoDestinazioni]
+
+    def post(self, request):
+        if request.user.livello_accesso != 'admin':
+            raise PermissionDenied("Solo l'Admin gestisce la comunicazione.")
+        gruppo = trova_gruppo(request.data.get('chiave'), request.user)
+        if gruppo is None:
+            raise PermissionDenied('Edizione non trovata.')
+        filtro = dict(edizione=gruppo['edizione'], provenienza=gruppo['provenienza'], data_nomina=gruppo['data_nomina'])
+        esistente = ComunicazioneDestinazioni.objects.filter(**filtro)
+        if esistente.exists():
+            esistente.delete()
+            return Response({'comunicazione': False})
+        ComunicazioneDestinazioni.objects.create(inviata_da=request.user, **filtro)
+        return Response({'comunicazione': True})
 
 
 class RichiestaSbloccoView(APIView):

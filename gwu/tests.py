@@ -256,6 +256,18 @@ class BlocchiDestinazioniTest(TestCase):
         self.assertEqual(self.dest.gruppi(self.area_u, D(2027, 4, 1)), [])
         self.assertEqual(len(self.dest.gruppi(self.admin_u, D(2027, 4, 1))), 1)  # l'Admin vede ancora chi manca
 
+    def test_comunicazione_solo_admin_acceso_spento(self):
+        from unittest import mock
+        with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 20)):
+            chiave = self.dest.gruppi(self.area_u)[0]['chiave']
+            url = '/api/gwu/destinazioni/comunicazione/'
+            self.assertEqual(self.area.post(url, {'chiave': chiave}, format='json').status_code, 403)
+            self.admin.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json')  # anche se bloccata
+            self.assertTrue(self.admin.post(url, {'chiave': chiave}, format='json').data['comunicazione'])
+            self.assertTrue(self.dest.gruppi(self.area_u)[0]['comunicazione'])  # la vede l'Area Manager
+            self.assertFalse(self.admin.post(url, {'chiave': chiave}, format='json').data['comunicazione'])
+            self.assertFalse(self.dest.gruppi(self.area_u)[0]['comunicazione'])
+
     def test_salva_blocca_e_sblocco(self):
         from unittest import mock
         with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 20)):

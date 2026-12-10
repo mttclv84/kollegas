@@ -16,6 +16,7 @@ urlpatterns = [
     path('gwu/destinazioni/blocca/', views.SalvaBloccaView.as_view()),
     path('gwu/destinazioni/sblocco/', views.RichiestaSbloccoView.as_view()),
     path('gwu/destinazioni/sblocca/', views.SbloccaView.as_view()),
+    path('gwu/destinazioni/comunicazione/', views.ComunicazioneView.as_view()),
     path('gwu/sblocchi/', views.SblocchiView.as_view()),
     path('gwu/sblocchi/<int:pk>/', views.SblocchiView.as_view()),
     path('gwu/persone/', views.PersoneView.as_view()),

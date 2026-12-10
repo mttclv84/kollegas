@@ -211,5 +211,25 @@ class BloccoDestinazioni(models.Model):
         return chiave_gruppo(self.edizione, self.provenienza, self.data_nomina)
 
 
+class ComunicazioneDestinazioni(models.Model):
+    """Interruttore dell'Admin su un blocco delle destinazioni: se c'è la riga, in cima al blocco
+    compare "COMUNICAZIONE INVIATA AGLI STORE" per tutti. Si accende e si spegne a piacere,
+    anche su un blocco bloccato."""
+    edizione = models.CharField(max_length=10)
+    provenienza = models.CharField(max_length=3)
+    data_nomina = models.DateField()
+    inviata_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='+')
+    inviata_il = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Comunicazione destinazioni GWU'
+        constraints = [models.UniqueConstraint(fields=['edizione', 'provenienza', 'data_nomina'],
+                                               name='una_comunicazione_per_gruppo_gwu')]
+
+    @property
+    def chiave(self):
+        return chiave_gruppo(self.edizione, self.provenienza, self.data_nomina)
+
+
 def chiave_gruppo(edizione, provenienza, data_nomina):
     return f'{edizione}|{provenienza}|{data_nomina.isoformat()}'

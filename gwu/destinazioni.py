@@ -16,7 +16,7 @@ from collections import defaultdict
 from django.utils import timezone
 
 from . import regole
-from .models import BloccoDestinazioni, PercorsoGWU, chiave_gruppo
+from .models import BloccoDestinazioni, ComunicazioneDestinazioni, PercorsoGWU, chiave_gruppo
 
 
 def ha_sezione(user):
@@ -42,6 +42,7 @@ def gruppi(user, oggi=None):
         if not p.in_storico(oggi):
             per_chiave[chiave_gruppo(p.edizione, p.provenienza, p.data_nomina)].append(p)
     blocchi = {b.chiave: b for b in BloccoDestinazioni.objects.select_related('bloccato_da', 'richiesta_da')}
+    comunicazioni = {c.chiave: c for c in ComunicazioneDestinazioni.objects.all()}
 
     risultato = []
     for chiave, persone in per_chiave.items():
@@ -79,6 +80,8 @@ def gruppi(user, oggi=None):
             'richiesta_da': blocco.richiesta_da.nome_completo if blocco and blocco.richiesta_da else '',
             'richiesta_il': blocco.richiesta_il if blocco else None,
             'motivo': blocco.motivo if blocco else '',
+            'comunicazione': chiave in comunicazioni,
+            'comunicazione_il': comunicazioni[chiave].inviata_il if chiave in comunicazioni else None,
             'mancanti': sum(1 for p in persone if da_destinare(p) and not p.store_destinazione_id),
             'persone': persone,
         })
