@@ -64,12 +64,13 @@ def prossima_matricola():
     return str(massimo + 1).zfill(5)
 
 
-def crea_profilo(cognome, nome, sesso, store, attivo=True):
-    """Profilo Kollegas per chi entra nel percorso e non c'è ancora (livello Base)."""
-    codice = prossima_matricola()
+def crea_profilo(cognome, nome, sesso, store, attivo=True, codice=None, ruolo=None):
+    """Profilo Kollegas per chi entra nel percorso e non c'è ancora (livello Base).
+    L'import passa matricola e ruolo già pronti, per non rileggerli a ogni profilo."""
+    codice = codice or prossima_matricola()
     utente = User(cognome=cognome, nome=nome, email=f'{codice}@kollegas.it', codice_matricola=codice,
                   sesso=sesso if sesso in ('M', 'F') else 'NS', livello_accesso='base', store=store,
-                  ruolo=Role.objects.get_or_create(nome=RUOLO_PERCORSO)[0], is_active=attivo)
+                  ruolo=ruolo or Role.objects.get_or_create(nome=RUOLO_PERCORSO)[0], is_active=attivo)
     utente.set_unusable_password()
     utente.save()
     return utente

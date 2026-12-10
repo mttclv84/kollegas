@@ -27,8 +27,8 @@ from users.models import Role, User
 
 from gwu import regole
 from gwu.models import PercorsoGWU
-from gwu.services import RUOLO_NOMINA, RUOLO_USCITA, applica_automatismi
-from gwu.views import crea_profilo
+from gwu.services import RUOLO_NOMINA, RUOLO_PERCORSO, RUOLO_USCITA, applica_automatismi
+from gwu.views import crea_profilo, prossima_matricola
 
 FOGLIO = 'GWU RA TM_MONITORING'
 ANNO_MINIMO_CREAZIONE = 2026
@@ -121,6 +121,12 @@ class Command(BaseCommand):
             self.per_nome[norm(f'{u.cognome} {u.nome}')].append(u)
             self.per_cognome[norm(u.cognome)].append(u)
 
+        # Tutto letto una volta sola: sul database remoto ogni query costa.
+        self.esistenti = defaultdict(list)
+        for p in PercorsoGWU.objects.select_related('utente'):
+            self.esistenti[(p.data_start, norm(p.cognome))].append(p)
+        self.matricola = int(prossima_matricola())
+        self.ruoli = {}
         self.conta = Counter()
         self.avvisi = []
         with transaction.atomic():
@@ -191,8 +197,7 @@ class Command(BaseCommand):
             attivo_dopo_nomina=SI_NO.get(norm(r[c['attivo']])), data_uscita=data_uscita, note=note,
         )
 
-        esistente = next((p for p in PercorsoGWU.objects.filter(data_start=start, cognome__iexact=cognome)
-                          if norm(p.nome) == norm(nome)), None)
+        esistente = next((p for p in self.esistenti[(start, norm(cognome))] if norm(p.nome) == norm(nome)), None)
         utente = esistente.utente if esistente else None
         if utente is None:
             utente, candidati = self.abbina(cognome, nome, partenza)
@@ -201,7 +206,9 @@ class Command(BaseCommand):
                 self.conta['omonimi da collegare a mano'] += 1
             elif utente is None and start.year >= ANNO_MINIMO_CREAZIONE:
                 negozio_attuale = destinazione if (destinazione and self.oggi >= regole.scadenza_trasferimento(nomina)) else partenza
-                utente = crea_profilo(cognome, nome, valori['sesso'], negozio_attuale, attivo=False)
+                utente = crea_profilo(cognome, nome, valori['sesso'], negozio_attuale, attivo=False,
+                                      codice=str(self.matricola).zfill(5), ruolo=self.ruolo(RUOLO_PERCORSO))
+                self.matricola += 1
                 self.ruolo_attuale(utente, PercorsoGWU(**valori))
                 self.conta['profili creati (disattivati)'] += 1
             elif utente is None:
@@ -220,9 +227,10 @@ class Command(BaseCommand):
             percorso = PercorsoGWU(utente=utente, cognome=cognome, nome=nome, **valori)
             # Storico: quello che è già successo non si rifà (ruoli e negozi restano come sono).
             # Chi è ancora in percorso (anche con esito negativo appena dato) segue gli automatismi.
-            percorso.ruolo_inizio_applicato = self.oggi >= nomina
-            percorso.esito_applicato = self.oggi >= nomina
-            percorso.trasferimento_applicato = self.oggi >= regole.scadenza_trasferimento(nomina)
+            # Le scadenze di oggi non sono storico: l'automatismo parte oggi stesso.
+            percorso.ruolo_inizio_applicato = self.oggi > nomina
+            percorso.esito_applicato = self.oggi > nomina
+            percorso.trasferimento_applicato = self.oggi > regole.scadenza_trasferimento(nomina)
             percorso.save()
             self.conta['percorsi nuovi'] += 1
 
@@ -238,6 +246,11 @@ class Command(BaseCommand):
                 self.avvisi.append(f'riga {n}: {cognome} {nome}: passerà a {percorso.store_destinazione.nome} '
                                    f'il {percorso.scadenza_trasferimento:%d/%m/%Y}')
 
+    def ruolo(self, nome):
+        if nome not in self.ruoli:
+            self.ruoli[nome] = Role.objects.get_or_create(nome=nome)[0]
+        return self.ruoli[nome]
+
     def ruolo_attuale(self, utente, percorso):
         """Profilo appena creato: il ruolo che ha oggi secondo il suo percorso."""
         if percorso.esito_negativo:
@@ -246,7 +259,7 @@ class Command(BaseCommand):
             nome = RUOLO_NOMINA.get(percorso.ruolo_target, RUOLO_NOMINA['TM'])
         else:
             return
-        utente.ruolo = Role.objects.get_or_create(nome=nome)[0]
+        utente.ruolo = self.ruolo(nome)
         utente.save(update_fields=['ruolo'])
 
     def riepilogo(self, applica):
