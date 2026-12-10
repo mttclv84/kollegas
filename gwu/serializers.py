@@ -75,6 +75,9 @@ class PercorsoGWUSerializer(serializers.ModelSerializer):
         # La data di nomina segue le regole, salvo che venga indicata a mano.
         if cambia_calendario and 'data_nomina' not in attrs and provenienza and data_start:
             attrs['data_nomina'] = regole.fine_percorso(data_start, provenienza)
+        esito_ra = 'na' if provenienza == 'INT' else attrs.get('esito_ra', getattr(self.instance, 'esito_ra', ''))
+        if provenienza == 'EST' and attrs.get('esito_tm_training') and esito_ra != 'positivo':
+            raise serializers.ValidationError({'esito_tm_training': 'Il TM in training si valuta solo dopo una fase RA positiva.'})
         if provenienza == 'INT':
             # Gli interni non fanno la fase RA e non hanno la conferma a tempo indeterminato.
             attrs['esito_ra'] = 'na'

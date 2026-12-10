@@ -336,3 +336,13 @@ class ValutazioniBPTest(TestCase):
         self.assertTrue(stato_valutazione(self.est, D(2027, 5, 30), None)['valuta_ra'])
         self.assertFalse(stato_valutazione(self.est, D(2027, 5, 31), None)['valuta_ra'])
         self.assertFalse(stato_valutazione(self.est, D(2027, 5, 31), None)['valuta_tm'])
+
+
+class FaseRANonPositivaTest(TestCase):
+    def test_niente_tmt_senza_ra_positiva(self):
+        admin = APIClient()
+        admin.force_authenticate(User.objects.create_user(email='a@x.it', password='x', cognome='A', nome='A', livello_accesso='admin'))
+        p = PercorsoGWU.objects.create(cognome='E', nome='S', provenienza='EST', data_start=D(2026, 11, 2),
+                                       data_nomina=D(2027, 4, 30), esito_ra='negativo')
+        r = admin.patch(f'/api/gwu/percorsi/{p.id}/', {'esito_tm_training': 'positivo'}, format='json')
+        self.assertEqual(r.status_code, 400)
