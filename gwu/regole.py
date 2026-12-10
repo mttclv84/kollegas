@@ -13,6 +13,10 @@ import datetime
 MESI_PERCORSO = {'INT': 3, 'EST': 6}
 MESI_FASE_RA = 3  # solo EST
 GIORNI_PREAVVISO_FEEDBACK = 40
+# Destinazioni degli Area Manager: il blocco (edizione + INT/EST) compare 60 giorni prima della
+# nomina in sola lettura, si compila da 40 giorni prima, sparisce alla scadenza del trasferimento.
+GIORNI_VISIBILITA_DESTINAZIONI = 60
+GIORNI_APERTURA_DESTINAZIONI = 40
 
 
 def primo_del_mese(data):
@@ -75,3 +79,11 @@ def data_ingresso_storico(data_start):
     """Dal 13° mese dall'inizio (mesi interi, come per il percorso) il nome passa nello Storico GWU.
     Es. start 7/01/2027 -> Storico dal 1/01/2028."""
     return aggiungi_mesi(primo_del_mese(data_start), MESI_IN_ELENCO)
+
+
+def data_visibilita_destinazioni(data_nomina):
+    return data_nomina - datetime.timedelta(days=GIORNI_VISIBILITA_DESTINAZIONI)
+
+
+def data_apertura_destinazioni(data_nomina):
+    return data_nomina - datetime.timedelta(days=GIORNI_APERTURA_DESTINAZIONI)

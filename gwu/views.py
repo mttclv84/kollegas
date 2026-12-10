@@ -18,14 +18,11 @@ from rest_framework.views import APIView
 from stores.models import Store
 from users.models import Role, User
 
+from .destinazioni import da_destinare, gruppi, gruppo_di, ha_sezione, trova_gruppo
 from .excel import excel_feedback, excel_percorsi
-from .models import ConfigurazioneGWU, PercorsoGWU
+from .models import BloccoDestinazioni, ConfigurazioneGWU, PercorsoGWU
 from .serializers import DestinazioneSerializer, PercorsoGWUSerializer
 from .services import RUOLO_PERCORSO, applica_automatismi, attiva_se_in_percorso, fasi_in_corso
-
-
-def ha_sezione(user):
-    return user.is_authenticated and (user.livello_accesso == 'admin' or user.accesso_gwu)
 
 
 def ha_destinazioni(user):
@@ -88,6 +85,9 @@ class AccessoView(APIView):
             'destinazioni': ha_destinazioni(request.user),
             'gestione_accessi': request.user.livello_accesso == 'admin',
             'link_sharepoint': config.link_sharepoint if sezione else '',
+            # Pallino nel menu: richieste di sblocco delle destinazioni da decidere (Admin).
+            'sblocchi_in_attesa': (BloccoDestinazioni.objects.filter(stato='richiesta').count()
+                                   if request.user.livello_accesso == 'admin' else 0),
         })
 
 
@@ -212,33 +212,38 @@ class FeedbackExcelView(APIView):
         return excel_feedback(percorsi, f'Richiesta_esiti_GWU_{oggi:%Y%m%d}')
 
 
-def da_destinare():
-    """Esito positivo e trasferimento non ancora fatto."""
-    oggi = timezone.localdate()
-    return [p for p in _queryset().filter(trasferimento_applicato=False, data_uscita__isnull=True,
-                                          esito_tm_training='positivo').order_by('data_nomina', 'cognome')
-            if p.esito_finale == 'positivo' and p.utente_id and not p.in_storico(oggi)]
-
-
 class DestinazioniView(APIView):
-    """GET /gwu/destinazioni/ — per Area Manager e sezione."""
+    """GET /gwu/destinazioni/ — i blocchi (edizione + INT/EST) visibili oggi, con le persone."""
     permission_classes = [AccessoDestinazioni]
 
     def get(self, request):
-        return Response(DestinazioneSerializer(da_destinare(), many=True).data)
+        dati = []
+        for g in gruppi(request.user):
+            persone = g.pop('persone')
+            righe = DestinazioneSerializer(persone, many=True).data
+            for riga, p in zip(righe, persone):
+                riga['esito_finale'] = p.esito_finale
+                riga['esito_testo'] = dict(PercorsoGWU.ESITO_CHOICES).get(p.esito_finale, '')
+                riga['da_destinare'] = bool(da_destinare(p))
+            dati.append({**g, 'persone': righe})
+        return Response(dati)
 
 
 class DestinazioneDetailView(APIView):
-    """PATCH /gwu/destinazioni/<id>/ {store_destinazione} e/o {nso} — gli Area Manager scelgono il
-    negozio di destinazione e segnano se è un NSO; solo finché il trasferimento non è fatto."""
+    """PATCH /gwu/destinazioni/<id>/ {store_destinazione} e/o {nso}. Gli Area Manager solo nel blocco
+    aperto (da 40 giorni prima della nomina) e non bloccato; Admin e sezione sempre."""
     permission_classes = [AccessoDestinazioni]
 
     @transaction.atomic
     def patch(self, request, pk):
         percorso = get_object_or_404(_queryset(), pk=pk)
         blocca_se_storico(percorso)
-        if percorso.esito_finale != 'positivo' or percorso.trasferimento_applicato:
-            raise PermissionDenied('La destinazione si inserisce solo per chi ha esito positivo e non è ancora trasferito.')
+        gruppo = gruppo_di(percorso, request.user)
+        if gruppo is None or not gruppo['modificabile']:
+            raise PermissionDenied('Le destinazioni di questa edizione non sono modificabili adesso '
+                                   '(prima dei 40 giorni dalla nomina, oppure edizione bloccata).')
+        if not da_destinare(percorso):
+            raise PermissionDenied('Destinazione non prevista: esito negativo o trasferimento già fatto.')
         campi = ['updated_at']
         if 'store_destinazione' in request.data:
             store_id = request.data.get('store_destinazione')
@@ -252,6 +257,71 @@ class DestinazioneDetailView(APIView):
         percorso.save(update_fields=campi)
         applica_automatismi(percorso, autore=request.user)
         return Response(DestinazioneSerializer(percorso).data)
+
+
+class SalvaBloccaView(APIView):
+    """POST /gwu/destinazioni/blocca/ {chiave} — "Salva e blocca": serve la destinazione di tutti
+    quelli non negativi."""
+    permission_classes = [AccessoDestinazioni]
+
+    def post(self, request):
+        gruppo = trova_gruppo(request.data.get('chiave'), request.user)
+        if gruppo is None or not gruppo['puo_bloccare']:
+            raise PermissionDenied('Questa edizione non si può bloccare adesso.')
+        mancanti = [f'{p.cognome} {p.nome}' for p in gruppo['persone'] if da_destinare(p) and not p.store_destinazione_id]
+        if mancanti:
+            return Response({'detail': 'Manca la destinazione di: ' + ', '.join(mancanti)},
+                            status=status.HTTP_400_BAD_REQUEST)
+        BloccoDestinazioni.objects.get_or_create(
+            edizione=gruppo['edizione'], provenienza=gruppo['provenienza'], data_nomina=gruppo['data_nomina'],
+            defaults={'bloccato_da': request.user})
+        return Response({'stato': 'bloccato'})
+
+
+class RichiestaSbloccoView(APIView):
+    """POST /gwu/destinazioni/sblocco/ {chiave, motivo} — l'Area Manager chiede di riaprire."""
+    permission_classes = [AccessoDestinazioni]
+
+    def post(self, request):
+        gruppo = trova_gruppo(request.data.get('chiave'), request.user)
+        blocco = BloccoDestinazioni.objects.filter(
+            edizione=gruppo['edizione'], provenienza=gruppo['provenienza'],
+            data_nomina=gruppo['data_nomina']).first() if gruppo else None
+        if blocco is None or blocco.stato != 'bloccato':
+            raise PermissionDenied('Edizione non bloccata, o sblocco già richiesto.')
+        blocco.stato = 'richiesta'
+        blocco.richiesta_da = request.user
+        blocco.richiesta_il = timezone.now()
+        blocco.motivo = (request.data.get('motivo') or '').strip()[:300]
+        blocco.save(update_fields=['stato', 'richiesta_da', 'richiesta_il', 'motivo'])
+        return Response({'stato': 'richiesta'})
+
+
+class SblocchiView(APIView):
+    """GET /gwu/sblocchi/ — richieste di sblocco in attesa (sezione); POST /gwu/sblocchi/<id>/
+    {approva: true|false} — le decide l'Admin."""
+    permission_classes = [AccessoSezione]
+
+    def get(self, request):
+        richieste = BloccoDestinazioni.objects.filter(stato='richiesta').select_related('richiesta_da', 'bloccato_da')
+        return Response([{
+            'id': b.id, 'chiave': b.chiave, 'edizione': b.edizione, 'provenienza': b.provenienza,
+            'data_nomina': b.data_nomina, 'richiesta_da': b.richiesta_da.nome_completo if b.richiesta_da else '',
+            'richiesta_il': b.richiesta_il, 'motivo': b.motivo,
+            'bloccato_da': b.bloccato_da.nome_completo if b.bloccato_da else '', 'bloccato_il': b.bloccato_il,
+        } for b in richieste.order_by('richiesta_il')])
+
+    def post(self, request, pk):
+        if request.user.livello_accesso != 'admin':
+            raise PermissionDenied("Lo sblocco lo autorizza l'Admin.")
+        blocco = get_object_or_404(BloccoDestinazioni, pk=pk, stato='richiesta')
+        if request.data.get('approva'):
+            blocco.delete()
+            return Response({'stato': 'aperto'})
+        blocco.stato = 'bloccato'
+        blocco.richiesta_da, blocco.richiesta_il, blocco.motivo = None, None, ''
+        blocco.save(update_fields=['stato', 'richiesta_da', 'richiesta_il', 'motivo'])
+        return Response({'stato': 'bloccato'})
 
 
 class CrescitaView(APIView):

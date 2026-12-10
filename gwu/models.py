@@ -150,3 +150,34 @@ class ConfigurazioneGWU(models.Model):
     def get(cls):
         obj, _ = cls.objects.get_or_create(pk=1)
         return obj
+
+
+class BloccoDestinazioni(models.Model):
+    """"Salva e blocca" delle destinazioni di un blocco (stessa edizione, stessa provenienza, stessa
+    nomina). Se non c'è, il blocco è aperto. Per cambiare una destinazione bloccata l'Area Manager
+    chiede lo sblocco e l'Admin lo autorizza (la riga allora si cancella)."""
+    STATO_CHOICES = [('bloccato', 'Bloccato'), ('richiesta', 'Sblocco richiesto')]
+
+    edizione = models.CharField(max_length=10)
+    provenienza = models.CharField(max_length=3)
+    data_nomina = models.DateField()
+    stato = models.CharField(max_length=10, choices=STATO_CHOICES, default='bloccato')
+    bloccato_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='+')
+    bloccato_il = models.DateTimeField(auto_now_add=True)
+    richiesta_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name='+')
+    richiesta_il = models.DateTimeField(null=True, blank=True)
+    motivo = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        verbose_name = 'Blocco destinazioni GWU'
+        constraints = [models.UniqueConstraint(fields=['edizione', 'provenienza', 'data_nomina'],
+                                               name='un_blocco_per_gruppo_gwu')]
+
+    @property
+    def chiave(self):
+        return chiave_gruppo(self.edizione, self.provenienza, self.data_nomina)
+
+
+def chiave_gruppo(edizione, provenienza, data_nomina):
+    return f'{edizione}|{provenienza}|{data_nomina.isoformat()}'

@@ -218,3 +218,54 @@ class CircuitoChiusoTest(TestCase):
         dati = self.admin.get(f'/api/gwu/percorsi/{self.vecchio.id}/crescita/').json()
         self.assertEqual(dati['profilo']['ruolo'], 'Department Manager')
         self.assertEqual(len(dati['eventi']), 1)
+
+
+class BlocchiDestinazioniTest(TestCase):
+    """Blocco 12.26 Int (nomina 28/02/2027): visibile dal 30/12, aperto dal 19/01, sparisce dal 01/04."""
+
+    def setUp(self):
+        from . import destinazioni
+        self.dest = destinazioni
+        self.s = Store.objects.create(nome='Arese', comune='Arese', provincia='MI', codice_store='270', email_store='a@s.it')
+        self.area_u = User.objects.create_user(email='r@x.it', password='x', cognome='R', nome='R', livello_accesso='area')
+        self.admin_u = User.objects.create_user(email='a@x.it', password='x', cognome='A', nome='A', livello_accesso='admin')
+        self.area, self.admin = APIClient(), APIClient()
+        self.area.force_authenticate(self.area_u)
+        self.admin.force_authenticate(self.admin_u)
+        self.pos = self.crea('Pos', 'positivo')
+        self.attesa = self.crea('Attesa', '')
+        self.neg = self.crea('Neg', 'dimesso')
+
+    def crea(self, cognome, esito):
+        u = User.objects.create_user(email=f'{cognome}@x.it', password='x', cognome=cognome, nome='X', store=self.s)
+        return PercorsoGWU.objects.create(utente=u, cognome=cognome, nome='X', provenienza='INT', edizione='12.26',
+                                          data_start=D(2026, 12, 1), data_nomina=D(2027, 2, 28), esito_ra='na',
+                                          esito_tm_training=esito)
+
+    def test_calendario(self):
+        self.assertEqual(self.dest.gruppi(self.area_u, D(2026, 12, 29)), [])
+        g = self.dest.gruppi(self.area_u, D(2026, 12, 30))[0]
+        self.assertFalse(g['modificabile'])  # visibile, sola lettura
+        self.assertEqual(len(g['persone']), 3)  # anche i negativi
+        self.assertTrue(self.dest.gruppi(self.area_u, D(2027, 1, 19))[0]['modificabile'])
+        self.assertEqual(self.dest.gruppi(self.area_u, D(2027, 4, 1)), [])
+        self.assertEqual(len(self.dest.gruppi(self.admin_u, D(2027, 4, 1))), 1)  # l'Admin vede ancora chi manca
+
+    def test_salva_blocca_e_sblocco(self):
+        from unittest import mock
+        with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 20)):
+            chiave = self.dest.gruppi(self.area_u)[0]['chiave']
+            self.assertEqual(self.area.patch(f'/api/gwu/destinazioni/{self.neg.id}/', {'store_destinazione': self.s.id}, format='json').status_code, 403)
+            self.area.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'store_destinazione': self.s.id}, format='json')
+            r = self.area.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json')
+            self.assertEqual(r.status_code, 400)  # manca "Attesa"
+            self.area.patch(f'/api/gwu/destinazioni/{self.attesa.id}/', {'store_destinazione': self.s.id}, format='json')
+            self.assertEqual(self.area.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json').status_code, 200)
+            self.assertEqual(self.area.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'nso': True}, format='json').status_code, 403)
+            self.assertEqual(self.admin.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'nso': True}, format='json').status_code, 200)
+            self.area.post('/api/gwu/destinazioni/sblocco/', {'chiave': chiave, 'motivo': 'cambio'}, format='json')
+            richieste = self.admin.get('/api/gwu/sblocchi/').json()
+            self.assertEqual(richieste[0]['motivo'], 'cambio')
+            self.assertEqual(self.area.post(f'/api/gwu/sblocchi/{richieste[0]["id"]}/', {'approva': True}, format='json').status_code, 403)
+            self.admin.post(f'/api/gwu/sblocchi/{richieste[0]["id"]}/', {'approva': True}, format='json')
+            self.assertEqual(self.area.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'nso': False}, format='json').status_code, 200)
