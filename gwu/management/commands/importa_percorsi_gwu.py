@@ -2,7 +2,9 @@
 
 Regole decise con l'utente (09/12/2026):
 - Chi è in Kollegas (attivo o disattivato) viene collegato al suo profilo.
-- Chi manca e ha iniziato nel 2026 (o dopo) viene creato DISATTIVATO, con email <matricola>@kollegas.it.
+- Chi è in un percorso aperto ha sempre l'account ATTIVO (creato se manca, riattivato se disattivato).
+- Chi manca, ha il percorso chiuso e ha iniziato nel 2026 (o dopo) viene creato DISATTIVATO.
+  Email <matricola>@kollegas.it.
 - Chi manca ed è iniziato prima resta solo nello storico della sezione (senza profilo).
 - Non si importano: email personali, motivi di uscita scritti a testo (stanno su SharePoint),
   seniority (la calcola Kollegas) e le colonne Z-AD.
@@ -27,7 +29,7 @@ from users.models import Role, User
 
 from gwu import regole
 from gwu.models import PercorsoGWU
-from gwu.services import RUOLO_NOMINA, RUOLO_PERCORSO, RUOLO_USCITA, applica_automatismi
+from gwu.services import RUOLO_NOMINA, RUOLO_PERCORSO, RUOLO_USCITA, applica_automatismi, attiva_se_in_percorso
 from gwu.views import crea_profilo, prossima_matricola
 
 FOGLIO = 'GWU RA TM_MONITORING'
@@ -205,17 +207,23 @@ class Command(BaseCommand):
             if utente is None and candidati > 1:
                 self.avvisi.append(f'riga {n}: {cognome} {nome}: {candidati} profili possibili, non collegato')
                 self.conta['omonimi da collegare a mano'] += 1
-            elif utente is None and start.year >= ANNO_MINIMO_CREAZIONE:
-                negozio_attuale = destinazione if (destinazione and self.oggi >= regole.scadenza_trasferimento(nomina)) else partenza
-                utente = crea_profilo(cognome, nome, valori['sesso'], negozio_attuale, attivo=False,
-                                      codice=str(self.matricola).zfill(5), ruolo=self.ruolo(RUOLO_PERCORSO))
-                self.matricola += 1
-                self.ruolo_attuale(utente, PercorsoGWU(**valori))
-                self.conta['profili creati (disattivati)'] += 1
-            elif utente is None:
-                self.conta['solo storico (senza profilo, prima del 2026)'] += 1
             else:
-                self.conta['collegati a profilo attivo' if utente.is_active else 'collegati a profilo disattivato'] += 1
+                # Chi è in un percorso aperto ha sempre l'account attivo; dei chiusi si crea
+                # (disattivato) solo chi ha iniziato dal 2026, gli altri restano solo storico.
+                prova = PercorsoGWU(**valori)
+                prova.trasferimento_applicato = self.oggi > regole.scadenza_trasferimento(nomina)
+                aperto = prova.aperto(self.oggi)
+                if utente is None and (aperto or start.year >= ANNO_MINIMO_CREAZIONE):
+                    negozio_attuale = destinazione if (destinazione and prova.trasferimento_applicato) else partenza
+                    utente = crea_profilo(cognome, nome, valori['sesso'], negozio_attuale, attivo=aperto,
+                                          codice=str(self.matricola).zfill(5), ruolo=self.ruolo(RUOLO_PERCORSO))
+                    self.matricola += 1
+                    self.ruolo_attuale(utente, prova)
+                    self.conta['profili creati attivi (percorso aperto)' if aperto else 'profili creati disattivati (percorso chiuso)'] += 1
+                elif utente is None:
+                    self.conta['solo storico (senza profilo, prima del 2026)'] += 1
+                else:
+                    self.conta['collegati a profilo attivo' if utente.is_active else 'collegati a profilo disattivato'] += 1
 
         if esistente:
             for k, v in valori.items():
@@ -236,6 +244,8 @@ class Command(BaseCommand):
             self.conta['percorsi nuovi'] += 1
 
         if utente is not None:
+            if attiva_se_in_percorso(percorso, self.oggi):
+                self.conta['profili riattivati (percorso aperto)'] += 1
             fatto = applica_automatismi(percorso, self.oggi)
             for azione in fatto:
                 self.conta[f'automatismo: {azione.split(" ")[0]} -> {azione}'] += 1

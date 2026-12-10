@@ -16,6 +16,7 @@ class PercorsoGWUSerializer(serializers.ModelSerializer):
     utente_ruolo = serializers.CharField(source='utente.ruolo.nome', read_only=True, default='')
     utente_store = serializers.CharField(source='utente.store.nome', read_only=True, default='')
     fase = serializers.SerializerMethodField()
+    aperto = serializers.SerializerMethodField()
     esito_finale = serializers.CharField(read_only=True)
     seniority_mesi = serializers.SerializerMethodField()
     mese_percorso = serializers.SerializerMethodField()
@@ -34,7 +35,7 @@ class PercorsoGWUSerializer(serializers.ModelSerializer):
             'destinazione_inserita_da_nome', 'destinazione_inserita_il', 'nso', 'data_nomina',
             'conferma_trasferimento', 'conferma_ti', 'rinuncia_ti', 'attivo_dopo_nomina', 'data_uscita', 'note',
             'feedback_richiesto_il', 'ruolo_inizio_applicato', 'esito_applicato', 'trasferimento_applicato',
-            'utente_attivo', 'utente_ruolo', 'utente_store', 'fase', 'esito_finale', 'seniority_mesi',
+            'utente_attivo', 'utente_ruolo', 'utente_store', 'fase', 'aperto', 'esito_finale', 'seniority_mesi',
             'mese_percorso', 'data_richiesta_feedback', 'scadenza_trasferimento', 'crea_profilo',
             'created_at', 'updated_at',
         ]
@@ -47,6 +48,9 @@ class PercorsoGWUSerializer(serializers.ModelSerializer):
 
     def get_fase(self, obj):
         return obj.fase(self._oggi())
+
+    def get_aperto(self, obj):
+        return obj.aperto(self._oggi())
 
     def get_seniority_mesi(self, obj):
         return obj.seniority_mesi(self._oggi())

@@ -119,6 +119,13 @@ class PercorsoGWU(models.Model):
             return 'ra'
         return 'tm_training'
 
+    def aperto(self, oggi):
+        """Il percorso è ancora in corso: dall'inizio fino al trasferimento nel negozio di destinazione.
+        Chiusi (Storico GWU): chi è uscito e chi, nominato, ha già completato il trasferimento."""
+        if self.esito_negativo:
+            return False
+        return not (self.fase(oggi) == 'nominato' and self.trasferimento_applicato)
+
     def seniority_mesi(self, oggi):
         """Mesi da TM di ruolo (fino all'uscita, se c'è)."""
         if self.esito_finale != 'positivo' or oggi < self.data_nomina:

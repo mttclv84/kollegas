@@ -136,3 +136,51 @@ class PermessiTest(TestCase):
         p.refresh_from_db()
         self.assertEqual(p.store_destinazione, self.store)
         self.assertTrue(p.nso)
+
+
+class AccountTest(TestCase):
+    """Il percorso guida l'account: aperto -> attivo; chiuso -> resta com'è."""
+
+    def setUp(self):
+        self.s = Store.objects.create(nome='Arese', comune='Arese', provincia='MI', codice_store='270', email_store='a@s.it')
+
+    def nuovo(self, **kw):
+        dati = dict(cognome='Verdi', nome='Lia', provenienza='INT', data_start=D(2026, 11, 2),
+                    data_nomina=D(2027, 1, 31), store_partenza=self.s, esito_ra='na')
+        dati.update(kw)
+        return PercorsoGWU.objects.create(**dati)
+
+    def test_aperto_e_chiuso(self):
+        oggi = D(2026, 12, 10)
+        self.assertTrue(self.nuovo().aperto(oggi))
+        self.assertFalse(self.nuovo(esito_tm_training='dimesso').aperto(oggi))
+        nominato = self.nuovo(data_start=D(2026, 6, 1), data_nomina=D(2026, 8, 31), esito_tm_training='positivo')
+        self.assertTrue(nominato.aperto(oggi))  # trasferimento non ancora fatto
+        nominato.trasferimento_applicato = True
+        self.assertFalse(nominato.aperto(oggi))
+
+    def test_allinea_crea_e_riattiva(self):
+        from io import StringIO
+        from django.core.management import call_command
+        senza = self.nuovo()
+        spento = User.objects.create_user(email='x@x.it', password='x', cognome='Neri', nome='Ugo', is_active=False)
+        self.nuovo(cognome='Neri', nome='Ugo', utente=spento)
+        uscito = User.objects.create_user(email='y@x.it', password='x', cognome='Gialli', nome='Ida', is_active=False)
+        self.nuovo(cognome='Gialli', nome='Ida', utente=uscito, esito_tm_training='negativo')
+        call_command('allinea_account_gwu', stdout=StringIO())  # prova: nulla cambia
+        self.assertIsNone(PercorsoGWU.objects.get(pk=senza.pk).utente)
+        call_command('allinea_account_gwu', applica=True, stdout=StringIO())
+        creato = PercorsoGWU.objects.get(pk=senza.pk).utente
+        self.assertTrue(creato.is_active)
+        self.assertEqual((creato.livello_accesso, creato.ruolo.nome), ('base', 'GWU RA-TM'))
+        self.assertTrue(creato.email.endswith('@kollegas.it'))
+        spento.refresh_from_db()
+        uscito.refresh_from_db()
+        self.assertTrue(spento.is_active)
+        self.assertFalse(uscito.is_active)  # i vecchi/usciti restano nei disattivati
+
+    def test_portale_non_tocca_chi_e_in_percorso(self):
+        from .services import utenti_in_percorso_aperto
+        u = User.objects.create_user(email='z@x.it', password='x', cognome='Blu', nome='Eva')
+        self.nuovo(cognome='Blu', nome='Eva', utente=u)
+        self.assertIn(u.id, utenti_in_percorso_aperto(D(2026, 12, 10)))

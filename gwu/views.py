@@ -21,7 +21,7 @@ from users.models import Role, User
 from .excel import excel_feedback, excel_percorsi
 from .models import ConfigurazioneGWU, PercorsoGWU
 from .serializers import DestinazioneSerializer, PercorsoGWUSerializer
-from .services import RUOLO_PERCORSO, applica_automatismi, fasi_in_corso
+from .services import RUOLO_PERCORSO, applica_automatismi, attiva_se_in_percorso, fasi_in_corso
 
 
 def ha_sezione(user):
@@ -123,6 +123,7 @@ class PercorsoListCreateView(generics.ListCreateAPIView):
             dati['utente'] = crea_profilo(dati['cognome'], dati['nome'], dati.get('sesso', ''),
                                           dati.get('store_partenza'))
         percorso = serializer.save()
+        attiva_se_in_percorso(percorso)
         applica_automatismi(percorso, autore=self.request.user)
 
 
@@ -142,6 +143,7 @@ class PercorsoDetailView(generics.RetrieveUpdateDestroyAPIView):
             percorso.destinazione_inserita_da = self.request.user
             percorso.destinazione_inserita_il = timezone.now()
             percorso.save(update_fields=['destinazione_inserita_da', 'destinazione_inserita_il'])
+        attiva_se_in_percorso(percorso)
         applica_automatismi(percorso, autore=self.request.user)
 
     def perform_destroy(self, instance):

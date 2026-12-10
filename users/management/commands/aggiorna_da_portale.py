@@ -137,6 +137,9 @@ class Command(BaseCommand):
         ruoli = {r.nome: r for r in Role.objects.all()}
         by_mat = {u.codice_matricola: u for u in User.objects.exclude(codice_matricola='')}
         presenti = set()
+        # Percorsi GWU RA-TM aperti: l'account lo guida il percorso (ruolo e negozio) e non si disattiva.
+        from gwu.services import utenti_in_percorso_aperto
+        guidati_da_gwu = utenti_in_percorso_aperto()
 
         for id_portale, cognome, nome, livello_num, store_txt, ruolo_txt in (r[:6] for r in righe):
             mid = str(id_portale)
@@ -163,6 +166,18 @@ class Command(BaseCommand):
             u = by_mat.get(mid)
             if u is None:
                 omonimi = list(User.objects.filter(cognome__iexact=cognome, nome__iexact=nome))
+                # Account creato dal percorso GWU (matricola Kollegas): ora che è nel portale
+                # prende la matricola del portale, così non nasce un doppione.
+                da_gwu = [o for o in omonimi if o.email.endswith('@kollegas.it') and o.percorsi_gwu.exists()]
+                if len(omonimi) == 1 and len(da_gwu) == 1:
+                    u = da_gwu[0]
+                    by_mat.pop(u.codice_matricola, None)
+                    self.log['account GWU collegati al portale'].append((mid, cognome, nome, u.codice_matricola))
+                    u.codice_matricola = mid
+                    u.save(update_fields=['codice_matricola'])
+                    by_mat[mid] = u
+                    omonimi = []
+            if u is None:
                 if omonimi:
                     self.log['ATTENZIONE nuovo id con nome già presente (saltato)'].append(
                         (mid, cognome, nome, [o.codice_matricola for o in omonimi]))
@@ -191,13 +206,14 @@ class Command(BaseCommand):
             if u.livello_accesso not in LIVELLI_INTOCCABILI + ('pcbp',) and u.livello_accesso != livello:
                 modifiche.append(f'livello {u.livello_accesso} -> {livello}')
                 u.livello_accesso = livello
-            if store and u.store_id != store.id:
+            gwu = u.id in guidati_da_gwu
+            if store and u.store_id != store.id and not gwu:
                 modifiche.append(f'store {u.store.nome if u.store else None} -> {store.nome}')
                 u.store = store
             ruolo_attuale = u.ruolo.nome if u.ruolo else None
             tieni_ruolo = (not ruolo_nome or long_absence or mid in RUOLO_HO_FISSO
                            or ruolo_attuale in RUOLI_SOLO_PORTALE_NUOVO)
-            if not tieni_ruolo and ruolo_nome != ruolo_attuale:
+            if not tieni_ruolo and ruolo_nome != ruolo_attuale and not gwu:
                 modifiche.append(f'ruolo {ruolo_attuale} -> {ruolo_nome}')
                 u.ruolo = ruoli[ruolo_nome]
             if u.long_absence != long_absence:
@@ -213,7 +229,7 @@ class Command(BaseCommand):
         self.unisci_duplicati(by_mat)
 
         for mid, u in by_mat.items():
-            if not u.is_active or u.livello_accesso in LIVELLI_INTOCCABILI:
+            if not u.is_active or u.livello_accesso in LIVELLI_INTOCCABILI or u.id in guidati_da_gwu:
                 continue
             if mid in DA_DISATTIVARE or (disattiva_assenti and mid not in presenti):
                 u.is_active = False

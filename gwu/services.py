@@ -124,6 +124,25 @@ def esegui_automatismi_giornalieri(oggi=None):
     return azioni
 
 
+def utenti_in_percorso_aperto(oggi=None):
+    """Id degli account guidati da un percorso ancora aperto: l'aggiornamento dal vecchio portale
+    non ne cambia ruolo e negozio e non li disattiva."""
+    oggi = oggi or timezone.localdate()
+    return {p.utente_id for p in PercorsoGWU.objects.filter(utente__isnull=False) if p.aperto(oggi)}
+
+
+def attiva_se_in_percorso(percorso, oggi=None):
+    """Chi è in un percorso aperto ha l'account attivo (chi è uscito resta com'è: non si
+    disattiva mai in automatico). True se l'ha riattivato."""
+    oggi = oggi or timezone.localdate()
+    utente = percorso.utente
+    if utente is None or utente.is_active or not percorso.aperto(oggi):
+        return False
+    utente.is_active = True
+    utente.save(update_fields=['is_active', 'updated_at'])
+    return True
+
+
 def fasi_in_corso(oggi=None):
     """{id utente: 'ra' | 'tm_training'} per chi oggi è in percorso (per il segnale accanto al nome)."""
     oggi = oggi or timezone.localdate()
