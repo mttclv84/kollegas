@@ -25,11 +25,12 @@ class GuidaTest(TestCase):
     def test_contenuto_iniziale_per_area(self):
         titoli = [a['titolo'] for a in self._client('area').get('/api/guida/').json()]
         self.assertEqual(titoli[0], 'Primo accesso e password')
-        self.assertEqual(len(titoli), 9)
+        self.assertEqual(len(titoli), 10)  # + Area Riservata e PIN (11/12/2026)
         store = self._client('store').get('/api/guida/').json()
-        self.assertEqual((len(store), store[2]['titolo']), (12, 'Iscrivere le persone a una formazione'))
-        self.assertEqual(store[-1]['titolo'], 'P&C BP: lavorare su più negozi')
-        self.assertIn('**P&C BP**', store[-1]['contenuto'])
+        self.assertEqual((len(store), store[2]['titolo']), (15, 'Iscrivere le persone a una formazione'))
+        bp = next(x for x in store if x['titolo'] == 'P&C BP: lavorare su più negozi')
+        self.assertIn('**P&C BP**', bp['contenuto'])
+        self.assertEqual(store[-3]['titolo'], 'Retail Assistant')
         titoli_store = [x['titolo'] for x in store]
         self.assertEqual(titoli_store[titoli_store.index('Panel Formazione EHS') + 1], 'EHS: registrare una formazione già svolta')
         self.assertTrue(all(x['immagine_percorso'] for x in store[:9]))
@@ -38,17 +39,17 @@ class GuidaTest(TestCase):
         self.assertEqual(sum(1 for x in forn if x['immagine_percorso']), 9)
         ehs = self._client('admin_ehs')
         self.assertEqual(len(ehs.get('/api/guida/').json()), 11)  # di default la guida fornitore
-        self.assertEqual(len(ehs.get('/api/guida/', {'profilo': 'store'}).json()), 12)
+        self.assertEqual(len(ehs.get('/api/guida/', {'profilo': 'store'}).json()), 15)
         # Il People&Culture legge la guida dello Store.
-        self.assertEqual(len(self._client('pc').get('/api/guida/').json()), 12)
-        self.assertEqual(len(self._client('pcbp').get('/api/guida/').json()), 12)
+        self.assertEqual(len(self._client('pc').get('/api/guida/').json()), 15)
+        self.assertEqual(len(self._client('pcbp').get('/api/guida/').json()), 15)
         self.assertEqual(len(ehs.get('/api/guida/', {'profilo': 'ho'}).json()), 11)  # altri profili no
         primo = ehs.get('/api/guida/').json()[0]['id']
         self.assertEqual(ehs.post('/api/guida/', {'profilo': 'store', 'titolo': 'X'}, format='json').status_code, 403)
         self.assertEqual(ehs.patch(f'/api/guida/{primo}/', {'titolo': 'X'}, format='json').status_code, 403)
         self.assertEqual(ehs.delete(f'/api/guida/{primo}/').status_code, 403)
         ho = self._client('ho').get('/api/guida/').json()
-        self.assertEqual((len(ho), ho[2]['titolo']), (10, 'Creare una formazione'))
+        self.assertEqual((len(ho), ho[2]['titolo']), (11, 'Creare una formazione'))
         self.assertTrue(all(x['immagine_percorso'] for x in ho[:9]))  # l'ultimo argomento è senza screenshot
         testi = {x['titolo']: x['contenuto'] for x in ho}
         self.assertIn('solo le formazioni create da te', testi['Creare una formazione'])
@@ -65,7 +66,7 @@ class GuidaTest(TestCase):
                        format='multipart')
         self.assertEqual(r.status_code, 201, r.content)
         nuovo = ArgomentoGuida.objects.get(pk=r.data['id'])
-        self.assertEqual(nuovo.ordine, 10)  # in coda ai 9 iniziali
+        self.assertEqual(nuovo.ordine, 11)  # in coda ai 10 esistenti
         self.assertTrue(r.data['immagine_percorso'].startswith('guida/'))
         self.assertEqual(self.client.get(f"/media/{r.data['immagine_percorso']}").status_code, 200)  # pubblica
         self.assertIn('Nuovo argomento', [a['titolo'] for a in area.get('/api/guida/').json()])

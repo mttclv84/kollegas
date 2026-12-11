@@ -85,7 +85,8 @@ def pin_debole(pin):
     return pin in '0123456789' or pin in '9876543210'
 
 
-class SoloAdmin(BasePermission):
+class AdminSenzaPin(BasePermission):
+    """Gestione dei PIN (richieste, azzera): solo Admin, senza chiedere a sua volta il PIN."""
     def has_permission(self, request, view):
         return request.user.is_authenticated and request.user.livello_accesso == 'admin' \
             and not getattr(request.user, 'visualizzato_da', None)
@@ -198,7 +199,7 @@ class DimenticatoView(APIView):
 
 class RichiesteResetPinView(APIView):
     """Admin: elenco delle richieste in attesa, e azzera / rifiuta."""
-    permission_classes = [SoloAdmin]
+    permission_classes = [AdminSenzaPin]
 
     def get(self, request):
         return Response([{
@@ -222,7 +223,7 @@ class RichiesteResetPinView(APIView):
 
 class AzzeraPinView(APIView):
     """Admin: azzera il PIN di una persona anche senza richiesta (es. da Gestione Account)."""
-    permission_classes = [SoloAdmin]
+    permission_classes = [AdminSenzaPin]
 
     def post(self, request):
         utente = get_user_model().objects.filter(pk=request.data.get('utente')).first()

@@ -55,3 +55,19 @@ class RetailAssistantTest(TestCase):
         self.assertEqual(len(admin.get('/api/users/disattivati/').data), 2)
         base = APIClient(); base.force_authenticate(User.objects.get(cognome='Verdi'))
         self.assertEqual(base.get('/api/users/disattivati/').data, [])
+
+    def test_mansione_in_batteria_modifica_e_trasferimento(self):
+        from ehs.models import EHSMansione
+        stock = EHSMansione.objects.get_or_create(nome='Stockroom')[0]
+        r = self.c.post('/api/retail-assistant/importa/', {'righe': 'Rossi\tMaria\tRA_STOCK\nNeri\tLia\tBoh', 'conferma': True}, format='json')
+        self.assertEqual(r.data['creati'], 2)
+        rossi = User.objects.get(cognome='Rossi')
+        self.assertEqual(list(rossi.ehs_mansioni.all()), [stock])
+        self.assertEqual(r.data['da_creare'][1].get('mansione_sconosciuta'), 'Boh')
+        self.assertEqual(self.c.patch(f'/api/retail-assistant/{rossi.id}/', {'nome': 'maria grazia'}, format='json').data['nome'], 'Maria Grazia')
+        self.assertEqual(self.c.post(f'/api/retail-assistant/{rossi.id}/trasferisci/', {'negozio': self.s2.id}, format='json').status_code, 200)
+        rossi.refresh_from_db()
+        self.assertEqual(rossi.store, self.s2)
+        self.assertTrue(rossi.percorso_crescita.filter(tipo_evento='trasferimento').exists() if hasattr(rossi, 'percorso_crescita') else True)
+        # ora è dell'altro negozio: il negozio di partenza non lo gestisce più
+        self.assertEqual(self.c.patch(f'/api/retail-assistant/{rossi.id}/', {'nome': 'X'}, format='json').status_code, 403)

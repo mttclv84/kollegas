@@ -20,6 +20,8 @@ urlpatterns = [
     path('retail-assistant/', retail_assistant.RetailAssistantView.as_view()),
     path('retail-assistant/importa/', retail_assistant.ImportaRetailAssistantView.as_view()),
     path('retail-assistant/<int:pk>/stato/', retail_assistant.StatoRetailAssistantView.as_view()),
+    path('retail-assistant/<int:pk>/', retail_assistant.RetailAssistantDetailView.as_view()),
+    path('retail-assistant/<int:pk>/trasferisci/', retail_assistant.TrasferisciRetailAssistantView.as_view()),
     path('users/disattivati/', DisattivatIListView.as_view(), name='user-disattivati'),
     path('users/search/', DevelopmentSearchView.as_view(), name='user-search'),
     path('users/audit/', AuditLogListView.as_view(), name='audit-log'),

@@ -1092,7 +1092,7 @@ def _ultime_formazioni_con_scadenza(negozio=None, ra=None):
     if negozio is not None:
         qs = qs.filter(utente__store=negozio)
     if ra is not None:  # True: solo Retail Assistant; False: manager e altri ruoli; None: tutti
-        qs = qs.filter(utente__ruolo__nome__in=RUOLI_ESCLUSI_OBBLIGHI) if ra else qs.exclude(utente__ruolo__nome__in=RUOLI_ESCLUSI_OBBLIGHI)
+        qs = qs.filter(utente__ruolo__nome__in=RUOLI_RA) if ra else qs.exclude(utente__ruolo__nome__in=RUOLI_RA)
     base = mappa_corsi_base()
     ultime = {}
     for f in qs:
@@ -1266,8 +1266,9 @@ def verifica_iscrizione(evento, utente, operatore=None):
 
 # --- Formazione obbligatoria ----------------------------------------------------
 
-# Ruoli esclusi dal monitoraggio della formazione obbligatoria (per ora).
-RUOLI_ESCLUSI_OBBLIGHI = ('Retail Assistant',)
+# Ruoli dei Retail Assistant: nel Panel EHS hanno la loro sezione (% Completamento RA).
+RUOLI_RA = ('Retail Assistant',)
+RUOLI_ESCLUSI_OBBLIGHI = RUOLI_RA  # nome storico, usato dai comandi di import
 
 
 def registra_formazione_da_aula(partecipante, data):
@@ -1289,7 +1290,7 @@ def registra_formazione_da_aula(partecipante, data):
 
 def _filtra_ra(qs, ra):
     """Panel EHS: i Retail Assistant hanno la loro sezione (% Completamento RA, 10/12/2026)."""
-    return qs.filter(ruolo__nome__in=RUOLI_ESCLUSI_OBBLIGHI) if ra else qs.exclude(ruolo__nome__in=RUOLI_ESCLUSI_OBBLIGHI)
+    return qs.filter(ruolo__nome__in=RUOLI_RA) if ra else qs.exclude(ruolo__nome__in=RUOLI_RA)
 
 
 def corsi_esclusi(ra):

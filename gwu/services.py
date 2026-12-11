@@ -43,7 +43,13 @@ def _cambia_ruolo(utente, nome_ruolo, data, tipo, descrizione, autore):
     if utente.ruolo_id == ruolo.id:
         return False
     utente.ruolo = ruolo
-    utente.save(update_fields=['ruolo', 'updated_at'])
+    campi = ['ruolo', 'updated_at']
+    # Chi torna Retail Assistant (profilo Base) torna tra gli RA "leggeri": pagina Retail Assistant,
+    # non più Gestione Account (decisione 11/12/2026).
+    if nome_ruolo == RUOLO_USCITA and utente.livello_accesso == 'base' and not utente.profilo_ra:
+        utente.profilo_ra = True
+        campi.append('profilo_ra')
+    utente.save(update_fields=campi)
     _traccia(utente, data, tipo, descrizione, autore)
     return True
 
