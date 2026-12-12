@@ -74,6 +74,9 @@ class AccessoJWTAuthentication(JWTAuthentication):
         if esito:
             from .negozio import HEADER_NEGOZIO, imposta_negozio_attivo
             imposta_negozio_attivo(esito[0], request.META.get(HEADER_NEGOZIO))
+            # Area EHS: stesso PIN dell'Area Riservata (fornitori esclusi).
+            from gwu.pin import controlla_pin_ehs
+            controlla_pin_ehs(request, esito[0])
         return esito
 
     @staticmethod

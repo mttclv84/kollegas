@@ -44,8 +44,10 @@ def _attivo():
 
 def sessione_valida(request):
     """La verifica del PIN di questo browser, se ancora valida (e ne rinnova l'uso)."""
-    user = request.user
-    chiave = request.META.get('HTTP_X_PIN', '')
+    return _sessione_di(request.user, request.META.get('HTTP_X_PIN', ''))
+
+
+def _sessione_di(user, chiave):
     if not chiave or not user.is_authenticated:
         return None
     s = SessionePin.objects.filter(utente=user, chiave=chiave).first()
@@ -67,6 +69,40 @@ def controlla_pin(request):
     if sessione_valida(request) is None:
         raise PinRichiesto()
     return True
+
+
+# ---------------------------------------------------------------- Area EHS (12/12/2026)
+# Stesso PIN dell'Area Riservata anche per le pagine EHS, per tutti i profili tranne i fornitori.
+# Una verifica vale per entrambe le aree. Restano libere solo le chiamate EHS che servono
+# fuori dall'area EHS: i contatori del menu e le pagine Retail Assistant, Gestione Partecipanti
+# e Corsi disattivati.
+LIVELLI_SENZA_PIN_EHS = ('fornitore',)
+ESENTI_PIN_EHS = (
+    (re.compile(r'^/api/ehs/richieste-inserimento/$'), ('GET',)),
+    (re.compile(r'^/api/ehs/archivio-documenti/$'), ('GET',)),
+    (re.compile(r'^/api/ehs/verifica-partecipante/$'), None),
+    (re.compile(r'^/api/ehs/mansioni/$'), None),
+    (re.compile(r'^/api/ehs/persone/\d+/mansioni/$'), None),
+    (re.compile(r'^/api/ehs/corsi/(\d+/)?$'), None),
+)
+
+
+def pin_ehs_richiesto(request, user):
+    """True se questa chiamata all'area EHS deve avere una verifica del PIN valida."""
+    if not _attivo() or not request.path.startswith('/api/ehs/'):
+        return False
+    if getattr(user, 'visualizzato_da', None) or user.livello_accesso in LIVELLI_SENZA_PIN_EHS:
+        return False
+    for regola, metodi in ESENTI_PIN_EHS:
+        if regola.match(request.path) and (metodi is None or request.method in metodi):
+            return False
+    return True
+
+
+def controlla_pin_ehs(request, user):
+    """Chiamata dall'autenticazione JWT: ferma le chiamate EHS senza PIN verificato."""
+    if pin_ehs_richiesto(request, user) and _sessione_di(user, request.META.get('HTTP_X_PIN', '')) is None:
+        raise PinRichiesto()
 
 
 def _log(attore, azione, utente, dettaglio):
@@ -107,6 +143,7 @@ class StatoPinView(APIView):
             'bloccato_fino': bloccato,
             'reset_in_attesa': RichiestaResetPin.objects.filter(utente=u, stato='pending').exists(),
             'admin': u.livello_accesso == 'admin',
+            'serve_in_ehs': u.livello_accesso not in LIVELLI_SENZA_PIN_EHS,
         })
 
 

@@ -4,7 +4,9 @@
   Chi è abilitato vede tutto e modifica.
 - Pagina "Destinazioni GWU": anche tutti gli Area Manager. Vedono solo chi ha esito
   positivo e inseriscono il negozio di destinazione.
-- Il segnale "TM in training" accanto ai nomi lo vedono tutti."""
+- Il segnale "TM in training" accanto ai nomi lo vedono tutti.
+- Full list GWU (tutte le edizioni, anche in corso) e Analytics GWU: anche Area Manager e HO,
+  in sola consultazione (12/12/2026). L'Excel della Full list lo scarica solo l'Admin."""
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
@@ -30,6 +32,18 @@ def ha_destinazioni(user):
     return ha_sezione(user) or (user.is_authenticated and user.livello_accesso == 'area')
 
 
+# Livelli che vedono Full list e Analytics GWU in sola consultazione (decisione del 12/12/2026).
+LIVELLI_SOLA_VISIONE_GWU = ('area', 'ho')
+
+
+def sola_visione_gwu(user):
+    return getattr(user, 'livello_accesso', None) in LIVELLI_SOLA_VISIONE_GWU
+
+
+def ha_full_list(user):
+    return ha_sezione(user) or (user.is_authenticated and sola_visione_gwu(user))
+
+
 class AccessoSezione(BasePermission):
     message = 'Sezione Percorsi GWU RA-TM non abilitata per il tuo profilo.'
 
@@ -40,6 +54,18 @@ class AccessoSezione(BasePermission):
 class AccessoDestinazioni(BasePermission):
     def has_permission(self, request, view):
         return ha_destinazioni(request.user) and controlla_pin(request)
+
+
+class AccessoFullList(BasePermission):
+    """Full list GWU: la sezione, più Area Manager e HO in sola consultazione (solo GET)."""
+    message = 'Full list GWU non disponibile per il tuo profilo.'
+
+    def has_permission(self, request, view):
+        if not ha_full_list(request.user):
+            return False
+        if request.method not in ('GET', 'HEAD', 'OPTIONS'):
+            return False
+        return controlla_pin(request)
 
 
 class SoloAdmin(BasePermission):
@@ -72,7 +98,8 @@ def crea_profilo(cognome, nome, sesso, store, attivo=True, codice=None, ruolo=No
 
 
 def ha_analytics(user):
-    return getattr(user, 'livello_accesso', None) == 'admin' or bool(getattr(user, 'accesso_gwu_analytics', False))
+    return (getattr(user, 'livello_accesso', None) == 'admin' or bool(getattr(user, 'accesso_gwu_analytics', False))
+            or sola_visione_gwu(user))
 
 
 class AccessoAnalytics(BasePermission):
@@ -91,6 +118,8 @@ class AccessoView(APIView):
         sezione = ha_sezione(request.user)
         return Response({
             'sezione': sezione,
+            'full_list': ha_full_list(request.user),
+            'excel_full_list': request.user.livello_accesso == 'admin',
             'destinazioni': ha_destinazioni(request.user),
             'valutazioni': request.user.livello_accesso == 'pcbp',
             'gestione_accessi': request.user.livello_accesso == 'admin',
@@ -374,8 +403,8 @@ class SblocchiView(APIView):
 
 class CrescitaView(APIView):
     """GET /gwu/percorsi/<id>/crescita/ — sola lettura: come prosegue il profilo Kollegas (ruoli e
-    negozi registrati da Gestione Account e dal percorso), per lo Storico GWU."""
-    permission_classes = [AccessoSezione]
+    negozi registrati da Gestione Account e dal percorso), per la Full list GWU."""
+    permission_classes = [AccessoFullList]
 
     def get(self, request, pk):
         from users.models import PercorsoCrescita
@@ -505,8 +534,9 @@ class AccessiAnalyticsView(APIView):
         risultati = []
         q = (request.query_params.get('q') or '').split()
         if q:
+            # Area Manager e HO la vedono già sempre.
             qs = (User.objects.select_related('store').filter(is_active=True, accesso_gwu_analytics=False)
-                  .exclude(livello_accesso__in=('admin', 'base', 'fornitore')))
+                  .exclude(livello_accesso__in=('admin', 'base', 'fornitore') + LIVELLI_SOLA_VISIONE_GWU))
             for parola in q:
                 qs = qs.filter(Q(cognome__icontains=parola) | Q(nome__icontains=parola) | Q(email__icontains=parola))
             risultati = [self._riga(u) for u in qs.order_by('cognome', 'nome')[:20]]
@@ -521,3 +551,99 @@ class AccessiAnalyticsView(APIView):
         User.objects.filter(pk=utente.pk).update(accesso_gwu_analytics=attivo)
         utente.accesso_gwu_analytics = attivo
         return Response(self._riga(utente))
+
+
+# ---------------------------------------------------------------- Full list GWU
+# Campi che chi vede la Full list solo in consultazione (Area Manager, HO) non riceve:
+# commenti delle valutazioni P&C BP e note interne della sezione.
+CAMPI_RISERVATI_STORICO = ('commento_ra', 'commento_tm', 'note', 'valutazione_ra_da_nome', 'valutazione_tm_da_nome')
+
+STATI_PROFILO = ('attivo', 'disattivato', 'senza')
+RUOLI_DEL_PERCORSO = ('GWU RA-TM', 'Team Manager', 'Team Visual Manager', 'Retail Assistant', '')
+
+
+def _cresciuto(p):
+    """Esito positivo e oggi un ruolo oltre quelli del percorso (cresciuto da Gestione Account)."""
+    u = p.utente
+    ruolo = u.ruolo.nome if u and u.ruolo_id else ''
+    return p.esito_finale == 'positivo' and ruolo not in RUOLI_DEL_PERCORSO
+
+
+def percorsi_full_list(params, oggi=None):
+    """Tutti i percorsi (in corso e nello Storico), con i filtri della pagina.
+    Gli stessi filtri valgono per l'Excel, così si scarica esattamente quello che si vede."""
+    oggi = oggi or timezone.localdate()
+    qs = _queryset().order_by('-data_start', 'cognome', 'nome')
+    if params.get('fy'):
+        qs = qs.filter(fy=params['fy'])
+    if params.get('edizione'):
+        qs = qs.filter(edizione=params['edizione'])
+    if params.get('provenienza'):
+        qs = qs.filter(provenienza=params['provenienza'])
+    if params.get('ruolo'):
+        qs = qs.filter(ruolo_target=params['ruolo'])
+    if params.get('partenza'):
+        qs = qs.filter(store_partenza_id=params['partenza'])
+    if params.get('destinazione'):
+        qs = qs.filter(store_destinazione_id=params['destinazione'])
+    if params.get('negozio_oggi'):
+        qs = qs.filter(utente__store_id=params['negozio_oggi'])
+    if params.get('nomina'):  # "AAAA-MM" oppure "AAAA"
+        anno, _, mese = params['nomina'].partition('-')
+        if anno.isdigit():
+            qs = qs.filter(data_nomina__year=int(anno))
+        if mese.isdigit():
+            qs = qs.filter(data_nomina__month=int(mese))
+    if params.get('anno_start', '').isdigit():
+        qs = qs.filter(data_start__year=int(params['anno_start']))
+    profilo = params.get('profilo')
+    if profilo == 'attivo':
+        qs = qs.filter(utente__is_active=True)
+    elif profilo == 'disattivato':
+        qs = qs.filter(utente__isnull=False, utente__is_active=False)
+    elif profilo == 'senza':
+        qs = qs.filter(utente__isnull=True)
+    for parola in (params.get('q') or '').split():
+        qs = qs.filter(Q(cognome__icontains=parola) | Q(nome__icontains=parola) | Q(edizione__icontains=parola)
+                       | Q(store_partenza__nome__icontains=parola) | Q(store_destinazione__nome__icontains=parola))
+    esito = params.get('esito')
+    fase = params.get('fase')
+    stato = params.get('stato')  # 'in_corso' (primi 12 mesi) oppure 'storico' (dal 13° mese)
+    risultato = []
+    for p in qs:
+        if stato and p.in_storico(oggi) != (stato == 'storico'):
+            continue
+        if esito == 'in_attesa':
+            if p.esito_finale:
+                continue
+        elif esito and p.esito_finale != esito:
+            continue
+        if fase and p.fase(oggi) != fase:
+            continue
+        if params.get('cresciuto') and not _cresciuto(p):
+            continue
+        risultato.append(p)
+    return risultato
+
+
+class FullListView(APIView):
+    """GET /gwu/full-list/ — tutte le edizioni, solo consultazione: la sezione, Area Manager e HO."""
+    permission_classes = [AccessoFullList]
+
+    def get(self, request):
+        dati = PercorsoGWUSerializer(percorsi_full_list(request.query_params), many=True).data
+        if not ha_sezione(request.user):
+            for riga in dati:
+                for campo in CAMPI_RISERVATI_STORICO:
+                    riga.pop(campo, None)
+        return Response(dati)
+
+
+class FullListExcelView(APIView):
+    """GET /gwu/full-list/excel/ — Excel della Full list con i filtri applicati. Solo Admin."""
+    permission_classes = [SoloAdmin]
+
+    def get(self, request):
+        from users.audit import log_download
+        log_download(request.user, 'Full list GWU RA-TM', 'Full list filtrata (Excel)')
+        return excel_percorsi(percorsi_full_list(request.query_params), 'Full_list_GWU_RA-TM')

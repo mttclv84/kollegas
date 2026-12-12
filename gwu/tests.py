@@ -1,6 +1,6 @@
 import datetime
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -405,26 +405,120 @@ class DisattivazioneManualeTest(TestCase):
 
 
 class AnalyticsAccessoTest(TestCase):
-    """Analytics GWU: l'Admin sempre, gli altri solo se aggiunti (e tolti) dall'Admin."""
+    """Analytics GWU: Admin, Area Manager e HO sempre (12/12/2026); gli altri solo se aggiunti dall'Admin."""
 
     def test_accesso(self):
         admin_u = User.objects.create_user(email='a@x.it', password='x', cognome='A', nome='A', livello_accesso='admin')
         ho_u = User.objects.create_user(email='h@x.it', password='x', cognome='H', nome='O', livello_accesso='ho')
-        admin, ho = APIClient(), APIClient()
-        admin.force_authenticate(admin_u); ho.force_authenticate(ho_u)
+        st_u = User.objects.create_user(email='s@x.it', password='x', cognome='S', nome='S', livello_accesso='store')
+        admin, ho, st = APIClient(), APIClient(), APIClient()
+        admin.force_authenticate(admin_u); ho.force_authenticate(ho_u); st.force_authenticate(st_u)
         PercorsoGWU.objects.create(cognome='X', nome='Y', provenienza='INT', edizione='11.26', esito_ra='na',
                                    data_start=D(2026, 11, 2), data_nomina=D(2027, 2, 1))
-        self.assertEqual(admin.get('/api/gwu/analytics/').status_code, 200)
         self.assertEqual(len(admin.get('/api/gwu/analytics/').json()['righe']), 1)
-        self.assertEqual(ho.get('/api/gwu/analytics/').status_code, 403)
-        self.assertEqual(ho.post('/api/gwu/analytics/accessi/', {'utente': ho_u.id, 'attivo': True}, format='json').status_code, 403)
-        admin.post('/api/gwu/analytics/accessi/', {'utente': ho_u.id, 'attivo': True}, format='json')
-        ho_u.refresh_from_db(); ho.force_authenticate(ho_u)
         self.assertEqual(ho.get('/api/gwu/analytics/').status_code, 200)
         self.assertTrue(ho.get('/api/gwu/accesso/').json()['analytics'])
-        admin.post('/api/gwu/analytics/accessi/', {'utente': ho_u.id, 'attivo': False}, format='json')
-        ho_u.refresh_from_db(); ho.force_authenticate(ho_u)
-        self.assertEqual(ho.get('/api/gwu/analytics/').status_code, 403)
+        self.assertEqual(ho.post('/api/gwu/analytics/accessi/', {'utente': ho_u.id, 'attivo': True}, format='json').status_code, 403)
+        self.assertEqual(st.get('/api/gwu/analytics/').status_code, 403)
+        admin.post('/api/gwu/analytics/accessi/', {'utente': st_u.id, 'attivo': True}, format='json')
+        st_u.refresh_from_db(); st.force_authenticate(st_u)
+        self.assertEqual(st.get('/api/gwu/analytics/').status_code, 200)
+        admin.post('/api/gwu/analytics/accessi/', {'utente': st_u.id, 'attivo': False}, format='json')
+        st_u.refresh_from_db(); st.force_authenticate(st_u)
+        self.assertEqual(st.get('/api/gwu/analytics/').status_code, 403)
+
+
+class FullListSolaVisioneTest(TestCase):
+    """Full list GWU: tutte le edizioni (anche in corso), Area Manager e HO in sola consultazione,
+    filtri, Excel solo Admin (12/12/2026)."""
+
+    def setUp(self):
+        self.s1 = Store.objects.create(nome='Arese', comune='Arese', provincia='MI', codice_store='270', email_store='a@s.it')
+        self.s2 = Store.objects.create(nome='Roma', comune='Roma', provincia='RM', codice_store='280', email_store='r@s.it')
+        self.c = {}
+        for liv in ('admin', 'ho', 'area', 'store'):
+            u = User.objects.create_user(email=f'{liv}@x.it', password='x', cognome=liv, nome='X', livello_accesso=liv)
+            self.c[liv] = APIClient(); self.c[liv].force_authenticate(u)
+        oggi = timezone.localdate()
+        vecchio = D(oggi.year - 2, 3, 10)
+        self.p1 = PercorsoGWU.objects.create(cognome='Rossi', nome='Anna', provenienza='INT', edizione='03.24', fy='23/24',
+                                             esito_ra='na', esito_tm_training='positivo', data_start=vecchio,
+                                             data_nomina=D(oggi.year - 2, 7, 1), store_partenza=self.s1,
+                                             note='nota interna', commento_tm='commento BP')
+        self.p2 = PercorsoGWU.objects.create(cognome='Verdi', nome='Bea', provenienza='EST', edizione='03.24', fy='23/24',
+                                             esito_ra='dimesso', data_start=vecchio, data_nomina=D(oggi.year - 2, 10, 1),
+                                             store_partenza=self.s2)
+        self.recente = PercorsoGWU.objects.create(cognome='Neri', nome='Ciro', provenienza='INT', esito_ra='na',
+                                                  data_start=oggi, data_nomina=oggi + datetime.timedelta(days=100))
+
+    def test_sola_consultazione(self):
+        for liv in ('ho', 'area'):
+            r = self.c[liv].get('/api/gwu/full-list/')
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual({x['cognome'] for x in r.json()}, {'Rossi', 'Verdi', 'Neri'})  # anche in corso
+            riga = next(x for x in r.json() if x['cognome'] == 'Rossi')
+            self.assertNotIn('note', riga)
+            self.assertNotIn('commento_tm', riga)
+            accesso = self.c[liv].get('/api/gwu/accesso/').json()
+            self.assertTrue(accesso['full_list'])
+            self.assertFalse(accesso['sezione'])
+            self.assertFalse(accesso['excel_full_list'])
+            # Nessuna azione: niente elenco di lavoro, modifiche, eliminazioni, Excel.
+            self.assertEqual(self.c[liv].get('/api/gwu/percorsi/').status_code, 403)
+            self.assertEqual(self.c[liv].patch(f'/api/gwu/percorsi/{self.recente.id}/', {'note': 'x'}, format='json').status_code, 403)
+            self.assertEqual(self.c[liv].delete(f'/api/gwu/percorsi/{self.p1.id}/').status_code, 403)
+            self.assertEqual(self.c[liv].post('/api/gwu/full-list/', {}).status_code, 403)
+            self.assertEqual(self.c[liv].get('/api/gwu/full-list/excel/').status_code, 403)
+            self.assertEqual(self.c[liv].get(f'/api/gwu/percorsi/{self.recente.id}/crescita/').status_code, 200)
+        self.assertEqual(self.c['store'].get('/api/gwu/full-list/').status_code, 403)
+        self.assertEqual(next(x for x in self.c['admin'].get('/api/gwu/full-list/').json() if x['cognome'] == 'Rossi')['note'], 'nota interna')
+
+    def test_filtri_ed_excel(self):
+        get = lambda **p: {x['cognome'] for x in self.c['ho'].get('/api/gwu/full-list/', p).json()}
+        self.assertEqual(get(stato='in_corso'), {'Neri'})
+        self.assertEqual(get(stato='storico'), {'Rossi', 'Verdi'})
+        self.assertEqual(get(provenienza='EST'), {'Verdi'})
+        self.assertEqual(get(esito='positivo'), {'Rossi'})
+        self.assertEqual(get(esito='dimesso'), {'Verdi'})
+        self.assertEqual(get(partenza=self.s1.id), {'Rossi'})
+        self.assertEqual(get(q='ver'), {'Verdi'})
+        self.assertEqual(get(profilo='senza'), {'Rossi', 'Verdi', 'Neri'})
+        self.assertEqual(get(nomina=f'{self.p1.data_nomina.year}-07'), {'Rossi'})
+        r = self.c['admin'].get('/api/gwu/full-list/excel/', {'provenienza': 'INT'})
+        self.assertEqual(r.status_code, 200)
+        import io, openpyxl
+        ws = openpyxl.load_workbook(io.BytesIO(r.content)).active
+        self.assertEqual(ws.max_row, 3)  # intestazione + Rossi + Neri
+
+
+@override_settings(PIN_AREA_RISERVATA=True)
+class PinAreaEHSTest(TestCase):
+    """Area EHS: stesso PIN dell'Area Riservata per tutti, tranne i fornitori (12/12/2026).
+    Qui servono token veri: force_authenticate salterebbe il controllo, che sta nell'autenticazione."""
+
+    def _client(self, livello):
+        from rest_framework_simplejwt.tokens import RefreshToken
+        u = User.objects.create_user(email=f'{livello}@x.it', password='x', cognome=livello, nome='X', livello_accesso=livello)
+        c = APIClient()
+        c.credentials(HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(u).access_token}')
+        return c
+
+    def test_pin_in_ehs(self):
+        c = self._client('store')
+        r = c.get('/api/ehs/calendario/')
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.data['code'], 'pin_richiesto')
+        self.assertTrue(c.get('/api/gwu/pin/').json()['serve_in_ehs'])
+        # Fuori dall'area EHS nessun PIN; esenti i contatori e le pagine fuori area.
+        self.assertEqual(c.get('/api/me/').status_code, 200)
+        self.assertNotEqual(c.get('/api/ehs/mansioni/').status_code, 403)
+        chiave = c.post('/api/gwu/pin/crea/', {'pin': '482917', 'conferma': '482917'}, format='json').data['chiave']
+        self.assertEqual(c.get('/api/ehs/calendario/', HTTP_X_PIN=chiave).status_code, 200)
+
+    def test_fornitore_senza_pin(self):
+        c = self._client('fornitore')
+        self.assertNotEqual(c.get('/api/ehs/calendario/').status_code, 403)
+        self.assertFalse(c.get('/api/gwu/pin/').json()['serve_in_ehs'])
 
 
 from django.test import override_settings  # noqa: E402
