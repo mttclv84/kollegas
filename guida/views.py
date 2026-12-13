@@ -30,7 +30,7 @@ class _PermessiGuida:
             profilo = self.request.query_params.get('profilo')
             return qs.filter(profilo=profilo if profilo in PROFILI_ADMIN_EHS else 'fornitore', attivo=True)
         # People&Culture e P&C BP lavorano come lo Store: leggono la guida dello Store.
-        profilo = 'store' if user.livello_accesso in ('pc', 'pcbp') else user.livello_accesso
+        profilo = 'store' if user.livello_accesso in ('pc', 'pcbp', 'storemgr') else user.livello_accesso
         return qs.filter(profilo=profilo, attivo=True)
 
 

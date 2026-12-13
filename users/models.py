@@ -49,6 +49,8 @@ class User(AbstractBaseUser, PermissionsMixin):
         ('fornitore', 'Fornitore EHS'),
         ('pc', 'People&Culture'),
         ('pcbp', 'P&C BP'),
+        # SM (13/12/2026, era "Store Manager": rinominato per non confonderlo con il ruolo): come il P&C BP (uno o più negozi) ma tutto in sola lettura.
+        ('storemgr', 'SM'),
     ]
 
     SESSO_CHOICES = [

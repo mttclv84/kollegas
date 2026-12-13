@@ -121,7 +121,7 @@ class AccessoView(APIView):
             'full_list': ha_full_list(request.user),
             'excel_full_list': request.user.livello_accesso == 'admin',
             'destinazioni': ha_destinazioni(request.user),
-            'valutazioni': request.user.livello_accesso == 'pcbp',
+            'valutazioni': request.user.livello_accesso in ('pcbp', 'storemgr'),
             'gestione_accessi': request.user.livello_accesso == 'admin',
             'analytics': ha_analytics(request.user),
             'link_sharepoint': config.link_sharepoint if sezione else '',

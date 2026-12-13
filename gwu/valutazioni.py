@@ -30,7 +30,7 @@ from .pin import controlla_pin  # noqa: E402
 
 
 def e_bp(user):
-    return user.is_authenticated and user.livello_accesso == 'pcbp'
+    return user.is_authenticated and user.livello_accesso in ('pcbp', 'storemgr')
 
 
 class SoloBP(BasePermission):

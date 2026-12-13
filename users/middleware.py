@@ -120,6 +120,10 @@ class SolaLetturaMiddleware:
 
     CONSENTITI = re.compile(r'^/api/auth/|notifiche')
     EXPORT = re.compile(r'/report/excel/|/stats/export/')
+    # SM (13/12/2026): oltre a login e notifiche può usare il proprio PIN, segnare come letti
+    # gli avvisi, chiedere assistenza e registrare i download. Nient'altro che modifichi dati.
+    CONSENTITI_LETTURA = re.compile(r'^/api/auth/|notifiche|^/api/gwu/pin/|^/api/ehs/avvisi/|^/api/assistenza/'
+                                    r'|^/api/users/audit/download/')
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -130,6 +134,12 @@ class SolaLetturaMiddleware:
         if not modo:
             return self.get_response(request)
         scrittura = request.method not in ('GET', 'HEAD', 'OPTIONS')
+        if modo == 'lettura':
+            # SM: vede e scarica tutto ciò che vede il P&C BP, ma non modifica nulla.
+            if scrittura and not self.CONSENTITI_LETTURA.search(path):
+                from django.http import JsonResponse
+                return JsonResponse({'detail': 'Profilo SM in sola lettura: operazione non consentita.'}, status=403)
+            return self.get_response(request)
         if not self.CONSENTITI.search(path) and (scrittura or self.EXPORT.search(path)):
             from django.http import JsonResponse
             messaggio = ('Stai visualizzando Kollegas come un altro profilo: sola lettura, nessuna modifica.'
@@ -165,6 +175,8 @@ class SolaLetturaMiddleware:
             utente = autenticatore.get_user(token)
         except Exception:
             return None
+        if utente.livello_accesso == 'storemgr':
+            return 'lettura'
         return 'ospite' if utente.sola_lettura else None
 
 

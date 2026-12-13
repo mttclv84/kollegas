@@ -7,7 +7,7 @@ X-Negozio, e qui si accetta solo se è davvero tra i suoi negozi (altrimenti val
 primo in ordine alfabetico). Per tutto il resto il P&C fa esattamente ciò che fa lo Store.
 """
 
-PROFILI_MULTI_NEGOZIO = ('pc', 'pcbp')
+PROFILI_MULTI_NEGOZIO = ('pc', 'pcbp', 'storemgr')
 PROFILI_NEGOZIO = ('store',) + PROFILI_MULTI_NEGOZIO
 # Account di servizio, non persone: esclusi da percentuali, Panel EHS, Mapping e iscrizioni.
 # Il People&Culture è un account di negozio (sm<codice>@primark.it), come lo Store.
@@ -46,7 +46,7 @@ def negozio_attivo_id(user):
     return negozio.id if negozio else None
 
 
-ETICHETTE_PROFILO = {'pc': 'People&Culture', 'pcbp': 'P&C BP'}
+ETICHETTE_PROFILO = {'pc': 'People&Culture', 'pcbp': 'P&C BP', 'storemgr': 'SM'}
 
 
 def gestisce_piu_negozi(user):

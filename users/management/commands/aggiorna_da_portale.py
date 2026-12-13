@@ -203,7 +203,7 @@ class Command(BaseCommand):
                 u.cognome, u.nome = cognome, nome
             # Il livello P&C BP lo assegna l'Admin: l'anagrafica non lo riporta a Base
             # (negozio, ruolo e disattivazione invece restano aggiornati come per tutti).
-            if u.livello_accesso not in LIVELLI_INTOCCABILI + ('pcbp',) and u.livello_accesso != livello:
+            if u.livello_accesso not in LIVELLI_INTOCCABILI + ('pcbp', 'storemgr') and u.livello_accesso != livello:
                 modifiche.append(f'livello {u.livello_accesso} -> {livello}')
                 u.livello_accesso = livello
             gwu = u.id in guidati_da_gwu

@@ -1067,3 +1067,45 @@ class VariazioniMensiliTest(TestCase):
         c.force_authenticate(ho)
         self.assertEqual(c.post('/api/variazioni-mensili/applica/', {'tipo': 'dimessi', 'righe': [{'utente': self.rossi.id}]},
                                 format='json').status_code, 403)
+
+
+class StoreManagerTest(TestCase):
+    """Store Manager (13/12/2026): come il P&C BP (uno o più negozi) ma tutto in sola lettura; scarica i file."""
+
+    def setUp(self):
+        self.roma = Store.objects.create(nome='Roma', comune='Roma', provincia='RM', email_store='smr@x.it')
+        self.milano = Store.objects.create(nome='Milano', comune='Milano', provincia='MI', email_store='smm@x.it')
+        self.admin = User.objects.create_user(email='sma@x.it', password='x', cognome='A', nome='A', livello_accesso='admin')
+        self.sm = User.objects.create_user(email='sm@x.it', password='x', cognome='Capo', nome='Negozio', store=self.roma)
+        self.persona_roma = User.objects.create_user(email='smp1@x.it', password='x', cognome='Verdi', nome='Rita', store=self.roma)
+        self.persona_milano = User.objects.create_user(email='smp2@x.it', password='x', cognome='Neri', nome='Mario', store=self.milano)
+        admin = APIClient()
+        admin.force_authenticate(self.admin)
+        r = admin.patch(f'/api/users/{self.sm.id}/', {'livello_accesso': 'storemgr',
+                                                      'negozi_gestiti': [self.roma.id, self.milano.id]}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def _client(self, negozio):
+        from rest_framework_simplejwt.tokens import RefreshToken
+        c = APIClient()
+        c.credentials(HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(self.sm).access_token}',
+                      HTTP_X_NEGOZIO=str(negozio.id))
+        return c
+
+    def test_vede_i_suoi_negozi_ma_non_modifica(self):
+        from ehs.services import persone_monitorate
+        milano = self._client(self.milano)
+        self.assertEqual({u['cognome'] for u in milano.get('/api/users/').json()}, {'Neri'})
+        self.assertEqual([n['nome'] for n in milano.get('/api/me/').json()['negozi_elenco']], ['Milano', 'Roma'])
+        # Sola lettura: il server rifiuta ogni modifica, anche sul proprio negozio.
+        r = milano.patch(f'/api/users/{self.persona_milano.id}/', {'commento_mapping': 'x'}, format='json')
+        self.assertEqual(r.status_code, 403)
+        self.assertIn('sola lettura', r.json()['detail'])
+        self.assertEqual(milano.post('/api/richieste-eliminazione/', {'target_user': self.persona_milano.id},
+                                     format='json').status_code, 403)
+        # Restano consentiti PIN e registrazione dei download; gli export si scaricano.
+        self.assertNotEqual(milano.post('/api/gwu/pin/crea/', {'pin': '482917', 'conferma': '482917'},
+                                        format='json').status_code, 403)
+        self.assertEqual(milano.get('/api/report/excel/').status_code != 403, True)
+        # È una persona: conta nelle percentuali del suo negozio, come il BP.
+        self.assertIn(self.sm, persone_monitorate(self.roma))
