@@ -978,3 +978,92 @@ class RichiesteDiGruppoTest(TestCase):
         url = f'/api/richieste-cancellazione/{self.r.id}/'
         self.assertEqual(self.c(self.ld1).patch(url, {'stato': 'rifiutata'}, format='json').status_code, 200)
         self.assertEqual(self.c(self.ld1).get('/api/richieste-cancellazione/', {'da_vedere': 1}).json(), [])
+
+
+class VariazioniMensiliTest(TestCase):
+    """Variazioni mensili (13/12/2026): Dimessi, Crescite, Trasferimenti da Excel; anteprima e poi applica."""
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+        from .models import Role
+        self.roma = Store.objects.create(nome='Roma 270', codice_store='270', email_store='vr@x.it')
+        self.milano = Store.objects.create(nome='Milano 280', codice_store='280', email_store='vm@x.it')
+        self.tm, self.dm = Role.objects.create(nome='Team Manager'), Role.objects.create(nome='Department Manager')
+        self.admin = User.objects.create_user(email='va@x.it', password='x', cognome='Ad', nome='Min', livello_accesso='admin')
+        mk = lambda e, c, n, s, r=None, attivo=True: User.objects.create_user(
+            email=e, password='x', cognome=c, nome=n, store=s, ruolo=r or self.tm, is_active=attivo)
+        self.rossi = mk('r@x.it', 'Rossi', 'Mario', self.roma)
+        self.bianchi_roma = mk('b1@x.it', 'Bianchi', 'Anna', self.roma)
+        self.bianchi_mi = mk('b2@x.it', "Bianchi", 'Anna', self.milano)
+        self.verdi = mk('v@x.it', "D'Amico", 'Lucìa', self.roma)
+        self.uscito = mk('u@x.it', 'Neri', 'Paolo', self.roma, attivo=False)
+        self.c = APIClient()
+        self.c.force_authenticate(self.admin)
+
+    def _excel(self, righe, intestazione=('Cognome', 'Nome', 'Negozio', 'Ruolo')):
+        import io
+        import openpyxl
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(intestazione)
+        for r in righe:
+            ws.append(r)
+        buf = io.BytesIO()
+        wb.save(buf)
+        return SimpleUploadedFile('v.xlsx', buf.getvalue())
+
+    def _anteprima(self, tipo, righe):
+        r = self.c.post('/api/variazioni-mensili/anteprima/', {'tipo': tipo, 'file': self._excel(righe)}, format='multipart')
+        self.assertEqual(r.status_code, 200, r.data)
+        return r.json()['righe']
+
+    def test_dimessi(self):
+        righe = self._anteprima('dimessi', [
+            ('ROSSI', 'mario', 'Roma 270', 'Team Manager'),
+            ('Bianchi', 'Anna', '', ''),            # omonimi senza negozio
+            ('Bianchi', 'Anna', '280', ''),         # omonimi: il negozio li distingue
+            ('Neri', 'Paolo', 'Roma', ''),          # già disattivato
+            ('Sconosciuto', 'Tizio', '', ''),
+            ('D Amico', 'Lucia', '', ''),           # apostrofi e accenti
+        ])
+        self.assertEqual([r['esito'] for r in righe], ['da_applicare', 'ambiguo', 'da_applicare', 'gia_fatto', 'non_trovato', 'da_applicare'])
+        self.assertEqual(righe[2]['utente']['id'], self.bianchi_mi.id)
+        self.assertEqual(len(righe[1]['candidati']), 2)
+        r = self.c.post('/api/variazioni-mensili/applica/', {'tipo': 'dimessi', 'righe': [
+            {'utente': self.rossi.id}, {'utente': self.bianchi_mi.id}]}, format='json')
+        self.assertEqual(r.json()['applicate'], 2)
+        self.rossi.refresh_from_db()
+        self.assertFalse(self.rossi.is_active)
+        self.assertTrue(AuditLog.objects.filter(target_id=self.rossi.id, azione='disattiva', actor=self.admin).exists())
+
+    def test_crescite_e_trasferimenti(self):
+        from .models import PercorsoCrescita
+        righe = self._anteprima('crescite', [('Rossi', 'Mario', 'Roma 270', 'Department Manager'),
+                                             ('Rossi', 'Mario', 'Roma 270', 'Ruolo Inventato')])
+        self.assertEqual(righe[0]['esito'], 'da_applicare')
+        self.assertEqual(righe[0]['cambi'], [{'campo': 'Ruolo', 'prima': 'Team Manager', 'dopo': 'Department Manager'}])
+        self.assertEqual(righe[1]['esito'], 'errore')
+        self.c.post('/api/variazioni-mensili/applica/', {'tipo': 'crescite', 'righe': [
+            {'utente': self.rossi.id, 'ruolo': righe[0]['ruolo']}]}, format='json')
+        self.rossi.refresh_from_db()
+        self.assertEqual(self.rossi.ruolo, self.dm)
+        self.assertTrue(PercorsoCrescita.objects.filter(user=self.rossi, tipo_evento='promozione').exists())
+        # Già fatta: alla seconda anteprima non c'è più nulla da applicare.
+        self.assertEqual(self._anteprima('crescite', [('Rossi', 'Mario', 'Roma 270', 'Department Manager')])[0]['esito'], 'gia_fatto')
+
+        t = self._anteprima('trasferimenti', [('Rossi', 'Mario', 'Milano 280', 'Department Manager')])[0]
+        self.assertEqual(t['cambi'], [{'campo': 'Negozio', 'prima': 'Roma 270', 'dopo': 'Milano 280'}])
+        self.c.post('/api/variazioni-mensili/applica/', {'tipo': 'trasferimenti', 'righe': [
+            {'utente': self.rossi.id, 'store': t['store']}]}, format='json')
+        self.rossi.refresh_from_db()
+        self.assertEqual(self.rossi.store, self.milano)
+        self.assertTrue(PercorsoCrescita.objects.filter(user=self.rossi, tipo_evento='trasferimento').exists())
+
+    def test_solo_admin(self):
+        from rest_framework.test import APIClient
+        ho = User.objects.create_user(email='vh@x.it', password='x', cognome='H', nome='O', livello_accesso='ho')
+        c = APIClient()
+        c.force_authenticate(ho)
+        self.assertEqual(c.post('/api/variazioni-mensili/applica/', {'tipo': 'dimessi', 'righe': [{'utente': self.rossi.id}]},
+                                format='json').status_code, 403)

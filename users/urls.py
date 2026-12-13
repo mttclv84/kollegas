@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import retail_assistant
+from . import retail_assistant, variazioni
 from .audit import AdozioneView, RegistraDownloadView
 from .views import (
     MeView, UserListCreateView, UserDetailView, DisattivatIListView,
@@ -47,4 +47,6 @@ urlpatterns = [
     path('richieste-eliminazione/', RichiestaEliminazioneProfiloListCreateView.as_view(), name='richieste-eliminazione'),
     path('richieste-eliminazione/<int:pk>/', RichiestaEliminazioneProfiloDetailView.as_view(), name='richiesta-eliminazione-detail'),
     path('account-badge/', AccountBadgeView.as_view(), name='account-badge'),
+    path('variazioni-mensili/anteprima/', variazioni.AnteprimaVariazioniView.as_view()),
+    path('variazioni-mensili/applica/', variazioni.ApplicaVariazioniView.as_view()),
 ]
