@@ -558,3 +558,24 @@ class ModificaFormazioneTest(TestCase):
         r = self.c.patch(self.url, {'location_esterna': 'Torino', 'motivazione': 'Sala non disponibile'}, format='json')
         self.assertEqual(r.status_code, 200, r.content)
         self.assertIn('motivazione: Sala non disponibile', AuditLog.objects.filter(target_tipo='Formazione').latest('id').dettaglio)
+
+
+class EccezioniSoloAdminTest(TestCase):
+    """Eccezioni Calendario: le legge chiunque, le crea ed elimina solo l'Admin (13/12/2026)."""
+
+    def test_solo_admin(self):
+        from rest_framework.test import APIClient
+        from users.models import User
+        from .models import EccezioneCalendario
+        def client(livello):
+            u = User.objects.create_user(email=f'{livello}-ecc@x.it', password='x', cognome='Z', nome='Z', livello_accesso=livello)
+            c = APIClient(); c.force_authenticate(u); return c
+        e = EccezioneCalendario.objects.create(data='2026-12-25', nome_evento='Natale')
+        for livello in ('ho', 'admin_ehs', 'area'):
+            c = client(livello)
+            self.assertEqual(c.get('/api/eccezioni/').status_code, 200, livello)
+            self.assertEqual(c.post('/api/eccezioni/', {'data': '2026-12-26', 'nome_evento': 'S. Stefano'}, format='json').status_code, 403, livello)
+            self.assertEqual(c.delete(f'/api/eccezioni/{e.id}/').status_code, 403, livello)
+        admin = client('admin')
+        self.assertEqual(admin.post('/api/eccezioni/', {'data': '2026-12-26', 'nome_evento': 'S. Stefano'}, format='json').status_code, 201)
+        self.assertEqual(admin.delete(f'/api/eccezioni/{e.id}/').status_code, 204)

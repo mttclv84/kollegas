@@ -291,10 +291,11 @@ class EccezioneCalendarioSerializer(drf_serializers.ModelSerializer):
 
 
 class EccezioneCalendarioListCreateView(APIView):
+    # Le eccezioni le legge chiunque (le mostra il Calendario); crearle ed eliminarle solo l'Admin (13/12/2026).
     def get_permissions(self):
         if self.request.method == 'GET':
             return [IsAuthenticated()]
-        return [IsAdminOrHOOrAreaEHS()]
+        return [IsAdmin()]
 
     def get(self, request):
         qs = EccezioneCalendario.objects.all()
@@ -315,7 +316,7 @@ class EccezioneCalendarioListCreateView(APIView):
 
 
 class EccezioneCalendarioDetailView(APIView):
-    permission_classes = [IsAdminOrHOOrAreaEHS]
+    permission_classes = [IsAdmin]
 
     def delete(self, request, pk):
         try:
