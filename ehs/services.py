@@ -1293,10 +1293,15 @@ def _filtra_ra(qs, ra):
     return qs.filter(ruolo__nome__in=RUOLI_RA) if ra else qs.exclude(ruolo__nome__in=RUOLI_RA)
 
 
+# Lavoratori nel Completamento non RA (13/12/2026): Formazione generale, Rischio basso e Rischio medio
+# valgono anche per gli altri ruoli; Rischio alto resta fuori (in attesa di decisione).
+CORSI_LAVORATORI_SOLO_RA = ('LAV_RISCHIO_ALTO',)
+
+
 def corsi_esclusi(ra):
-    """La formazione Lavoratori per ora si monitora solo per i Retail Assistant."""
+    """Corsi tolti dal Panel: nella sezione non RA solo Lavoratori - Rischio alto."""
     from .models import EHSCorso
-    return set() if ra else set(EHSCorso.objects.filter(codice__startswith='LAV_').values_list('id', flat=True))
+    return set() if ra else set(EHSCorso.objects.filter(codice__in=CORSI_LAVORATORI_SOLO_RA).values_list('id', flat=True))
 
 
 def persone_monitorate(negozio, ra=False):

@@ -1078,3 +1078,20 @@ class ImportaElencoCompletoTest(TestCase):
         codici = lambda u: {EHSCorso.objects.get(pk=c).codice for c in stati[u.id]}
         self.assertTrue({'ANTINCENDIO', 'PRIMO_SOCCORSO'} <= codici(anna))
         self.assertFalse({'ANTINCENDIO', 'PRIMO_SOCCORSO'} & codici(luca))
+
+
+class LavoratoriNonRATest(TestCase):
+    """Completamento non RA (13/12/2026): compaiono Lavoratori Generale, Rischio basso e medio; Rischio alto no."""
+
+    def test_colonne_lavoratori(self):
+        from users.models import Role
+        from .models import EHSCorso, EHSObbligo
+        negozio = Store.objects.create(nome='Roma', comune='Roma', provincia='RM', email_store='lav@x.it')
+        tm = Role.objects.create(nome='Team Manager')
+        User.objects.create_user(email='lavtm@x.it', password='x', cognome='T', nome='M', store=negozio, ruolo=tm)
+        for codice in ('LAV_GENERALE', 'LAV_RISCHIO_BASSO', 'LAV_RISCHIO_MEDIO', 'LAV_RISCHIO_ALTO'):
+            corso, _ = EHSCorso.objects.get_or_create(codice=codice, defaults={'nome': codice, 'durata_ore': 4,
+                                                                                'scadenza_giorni': 1825})
+            EHSObbligo.objects.create(corso=corso, ruolo=tm)
+        codici = {EHSCorso.objects.get(pk=c['id']).codice for c in services.completamento_obbligatori(ra=False)['corsi']}
+        self.assertEqual(codici, {'LAV_GENERALE', 'LAV_RISCHIO_BASSO', 'LAV_RISCHIO_MEDIO'})
