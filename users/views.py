@@ -207,6 +207,13 @@ class MeView(APIView):
     # gestiscono Admin/HO/Store da Gestione Account, la password /auth/cambia-password/.
 
 
+# Un profilo Store o P&C creato da Account non ha il suo negozio in Gestione Store e poi
+# non si può più né modificare né disattivare: nascono solo da Gestione Store.
+LIVELLI_DA_GESTIONE_STORE = ('store', 'pc')
+MSG_CREA_DA_GESTIONE_STORE = ('I profili Store e People&Culture si creano da Gestione Store, '
+                              'insieme al negozio: qui non si possono assegnare.')
+
+
 class UserListCreateView(generics.ListCreateAPIView):
     permission_classes = [CanManageUsers]
     pagination_class = None
@@ -238,6 +245,8 @@ class UserListCreateView(generics.ListCreateAPIView):
         livello_nuovo = serializer.validated_data.get('livello_accesso', 'base')
         if livello_chi_crea == 'ho' and livello_nuovo != 'base':
             raise ValidationError({'livello_accesso': "HO può creare solo profili Base: gli altri li crea l'Admin."})
+        if livello_nuovo in LIVELLI_DA_GESTIONE_STORE:
+            raise ValidationError({'livello_accesso': MSG_CREA_DA_GESTIONE_STORE})
         if not serializer.validated_data.get('store'):
             raise ValidationError({'store': 'Il workplace è obbligatorio.'})
         ruolo = serializer.validated_data.get('ruolo')
@@ -291,6 +300,9 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
             raise ValidationError({'livello_accesso': 'HO può assegnare solo il livello Base.'})
         if nuovo_livello and opera_per_negozio(self.request.user) and nuovo_livello != serializer.instance.livello_accesso:
             raise ValidationError({'livello_accesso': 'Lo Store non può cambiare il livello di accesso.'})
+        if (nuovo_livello in LIVELLI_DA_GESTIONE_STORE
+                and nuovo_livello != serializer.instance.livello_accesso):
+            raise ValidationError({'livello_accesso': MSG_CREA_DA_GESTIONE_STORE})
         if 'store' in serializer.validated_data and not serializer.validated_data.get('store'):
             raise ValidationError({'store': 'Il workplace è obbligatorio.'})
 

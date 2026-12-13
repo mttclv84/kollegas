@@ -828,3 +828,33 @@ class MatricolaRichiesteCreazioneTest(TestCase):
         r = self.c.patch(f'/api/richieste-creazione/{b.id}/', {'stato': 'approvata'}, format='json')
         self.assertEqual(r.status_code, 200, r.data)
         self.assertTrue(User.objects.filter(cognome='Fiorillo', email='00102@kollegas.it', codice_matricola='00102').exists())
+
+
+class StorePCSoloDaGestioneStoreTest(TestCase):
+    """Store e People&Culture nascono solo da Gestione Store: da Account non si creano né si assegnano."""
+
+    def setUp(self):
+        self.negozio = Store.objects.create(nome='Negozio 1', codice_store='1')
+        self.admin = User.objects.create_user(email='admin@x.it', password='x', cognome='A', nome='A',
+                                              livello_accesso='admin', store=self.negozio)
+        self.c = APIClient()
+        self.c.force_authenticate(self.admin)
+
+    def _crea(self, livello):
+        return self.c.post('/api/users/', {'email': f'{livello}@nuovo.it', 'cognome': 'N', 'nome': 'N',
+                                           'livello_accesso': livello, 'store': self.negozio.id}, format='json')
+
+    def test_non_si_creano_store_e_pc(self):
+        for livello in ('store', 'pc'):
+            r = self._crea(livello)
+            self.assertEqual(r.status_code, 400, livello)
+            self.assertIn('Gestione Store', str(r.data['livello_accesso']))
+        self.assertFalse(User.objects.filter(email__endswith='@nuovo.it').exists())
+
+    def test_non_si_passa_a_store(self):
+        u = User.objects.create_user(email='p@x.it', password='x', cognome='P', nome='P',
+                                     livello_accesso='area', store=self.negozio)
+        r = self.c.patch(f'/api/users/{u.id}/', {'livello_accesso': 'store'}, format='json')
+        self.assertEqual(r.status_code, 400)
+        u.refresh_from_db()
+        self.assertEqual(u.livello_accesso, 'area')
