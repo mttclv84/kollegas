@@ -924,3 +924,57 @@ class DevelopmentRegionalOfficeTest(TestCase):
         admin = self._c('admin')
         self.assertEqual({r['nome'] for r in admin.get('/api/users/search/', {'nome': 'Sede'}).json()}, {'Anna', 'Bruno'})
         self.assertEqual(admin.get(f'/api/users/{self.in_ro.id}/development/').status_code, 200)
+
+
+class RichiesteDiGruppoTest(TestCase):
+    """Richieste di modifica (13/12/2026): le gestisce tutto il gruppo dell'autore (L&D o Recruiting);
+    se decide un altro, l'autore la ritrova con i dettagli finché non clicca Visto."""
+
+    def setUp(self):
+        from datetime import date, time
+        from rest_framework.test import APIClient
+        from events.models import AttivitaCatalogo, Evento, Host
+        from participants.models import Iscrizione, RichiestaCancellazione
+        from .models import Role
+        self.negozio = Store.objects.create(nome='Roma', codice_store='270', email_store='gr@x.it')
+        ld, rec = Role.objects.create(nome='L&D'), Role.objects.create(nome='Recruiting')
+        mk = lambda e, r: User.objects.create_user(email=e, password='x', cognome=e[:3], nome='X', livello_accesso='ho', ruolo=r)
+        self.ld1, self.ld2, self.rec1, self.senza = mk('ld1@x.it', ld), mk('ld2@x.it', ld), mk('rec@x.it', rec), mk('sen@x.it', None)
+        self.store = User.objects.create_user(email='st@x.it', password='x', cognome='S', nome='S', livello_accesso='store', store=self.negozio)
+        persona = User.objects.create_user(email='pp@x.it', password='x', cognome='Verdi', nome='Bruno', store=self.negozio)
+        att = AttivitaCatalogo.objects.create(nome='Customer Service', tipologia='ld')
+        host = Host.objects.create(descrizione='T', posizione='interno')
+        ev = Evento.objects.create(data=date(2027, 3, 1), ora_inizio=time(9), ora_fine=time(13), attivita=att, host=host,
+                                   created_by=self.ld1)
+        isc = Iscrizione.objects.create(evento=ev, user=persona, stato='iscritto')
+        self.r = RichiestaCancellazione.objects.create(iscrizione=isc, richiedente=self.store, motivazione='malattia',
+                                                       snap_tipologia='ld')
+        def c(u):
+            cl = APIClient(); cl.force_authenticate(u); return cl
+        self.c = c
+
+    def test_gruppo_vede_e_decide_autore_avvisato(self):
+        vede = lambda u: {x['id'] for x in self.c(u).get('/api/richieste-cancellazione/').json()}
+        self.assertEqual(self.r.autore_attivita, self.ld1)
+        self.assertIn(self.r.id, vede(self.ld1))
+        self.assertIn(self.r.id, vede(self.ld2))          # stesso gruppo L&D
+        self.assertNotIn(self.r.id, vede(self.rec1))      # Recruiting no
+        self.assertNotIn(self.r.id, vede(self.senza))     # HO senza gruppo no
+        url = f'/api/richieste-cancellazione/{self.r.id}/'
+        self.assertEqual(self.c(self.rec1).patch(url, {'stato': 'approvata'}, format='json').status_code, 403)
+        self.assertEqual(self.c(self.ld2).patch(url, {'stato': 'approvata'}, format='json').status_code, 200)
+
+        # L'autore ritrova la richiesta gestita da altri, con chi l'ha gestita, anche se l'iscrizione non c'è più.
+        da_vedere = self.c(self.ld1).get('/api/richieste-cancellazione/', {'da_vedere': 1}).json()
+        self.assertEqual([(x['id'], x['processed_by_nome'], x['stato'], x['partecipante_nome']) for x in da_vedere],
+                         [(self.r.id, self.ld2.nome_completo, 'approvata', 'Verdi Bruno')])
+        self.assertEqual(self.c(self.ld2).get('/api/richieste-cancellazione/', {'da_vedere': 1}).json(), [])
+        # Visto: solo l'autore, poi sparisce.
+        self.assertEqual(self.c(self.ld2).post(f'{url}visto/').status_code, 404)
+        self.assertEqual(self.c(self.ld1).post(f'{url}visto/').status_code, 204)
+        self.assertEqual(self.c(self.ld1).get('/api/richieste-cancellazione/', {'da_vedere': 1}).json(), [])
+
+    def test_autore_che_decide_non_riceve_avviso(self):
+        url = f'/api/richieste-cancellazione/{self.r.id}/'
+        self.assertEqual(self.c(self.ld1).patch(url, {'stato': 'rifiutata'}, format='json').status_code, 200)
+        self.assertEqual(self.c(self.ld1).get('/api/richieste-cancellazione/', {'da_vedere': 1}).json(), [])

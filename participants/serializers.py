@@ -62,6 +62,7 @@ class RichiestaCancellazioneSerializer(serializers.ModelSerializer):
     richiedente_store = serializers.SerializerMethodField()
     richiedente_profilo = serializers.SerializerMethodField()
     processed_by_nome = serializers.CharField(source='processed_by.nome_completo', read_only=True)
+    autore_attivita_nome = serializers.CharField(source='autore_attivita.nome_completo', read_only=True, default=None)
     partecipante_nome = serializers.SerializerMethodField()
     attivita_nome = serializers.SerializerMethodField()
     evento_data = serializers.SerializerMethodField()
@@ -73,13 +74,13 @@ class RichiestaCancellazioneSerializer(serializers.ModelSerializer):
             'id', 'iscrizione', 'richiedente', 'richiedente_nome', 'richiedente_store', 'richiedente_profilo',
             'motivazione', 'stato', 'created_at',
             'processed_by', 'processed_by_nome', 'processed_at',
-            'notifica_letta',
+            'notifica_letta', 'autore_attivita', 'autore_attivita_nome', 'autore_visto',
             'snap_attivita_nome', 'snap_evento_data', 'snap_partecipante_nome', 'snap_store_nome',
             'partecipante_nome', 'attivita_nome', 'evento_data', 'evento_id',
         ]
         read_only_fields = [
             'richiedente', 'stato', 'created_at', 'processed_by', 'processed_at',
-            'notifica_letta', 'snap_attivita_nome', 'snap_evento_data',
+            'notifica_letta', 'autore_attivita', 'autore_visto', 'snap_attivita_nome', 'snap_evento_data',
             'snap_partecipante_nome', 'snap_store_nome',
         ]
 

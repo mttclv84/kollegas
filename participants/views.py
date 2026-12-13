@@ -4,7 +4,7 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 from django.utils import timezone
 from .models import Iscrizione, RichiestaCancellazione
 from .serializers import IscrizioneSerializer, RichiestaCancellazioneSerializer
@@ -17,6 +17,32 @@ GIORNI_BLOCCO = 12
 # (vedi ehs.services.GIORNI_LIMITE_CANCELLAZIONE); dopo serve una richiesta di cancellazione.
 GIORNI_BLOCCO_EHS = 3
 TIPOLOGIA_EHS = 'ehs'
+
+# Richieste di modifica sulle formazioni L&D (13/12/2026): le vede e le gestisce tutto il gruppo
+# di chi ha creato la formazione. Gruppo = ruolo L&D o Recruiting; senza uno di questi, solo l'autore.
+RUOLI_GRUPPO_RICHIESTE = ('L&D', 'Recruiting')
+
+
+def gruppo_richieste(user):
+    ruolo = user.ruolo.nome if getattr(user, 'ruolo_id', None) else ''
+    return ruolo if ruolo in RUOLI_GRUPPO_RICHIESTE else None
+
+
+def q_richieste_ho(user):
+    """Richieste visibili a un HO: sulle proprie formazioni, su quelle del suo gruppo, e quelle che ha deciso."""
+    q = Q(autore_attivita=user) | Q(processed_by=user)
+    gruppo = gruppo_richieste(user)
+    if gruppo:
+        q |= Q(autore_attivita__ruolo__nome=gruppo)
+    return q
+
+
+def ho_puo_decidere(user, richiesta):
+    autore = richiesta.autore_attivita
+    if autore is None:
+        return False  # formazioni senza autore (es. importate): solo l'Admin
+    gruppo = gruppo_richieste(user)
+    return autore.id == user.id or (gruppo is not None and gruppo_richieste(autore) == gruppo)
 
 
 def giorni_blocco(evento):
@@ -321,6 +347,8 @@ class RichiestaCancellazioneListCreateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        if request.query_params.get('da_vedere'):
+            return self._da_vedere(request.user)
         from django.db.models import Q
         user = request.user
         qs = RichiestaCancellazione.objects.select_related(
@@ -343,14 +371,22 @@ class RichiestaCancellazioneListCreateView(APIView):
         elif user.livello_accesso == 'admin_ehs':
             qs = qs.filter(snap_tipologia=TIPOLOGIA_EHS)
         elif user.livello_accesso == 'ho':
-            # L'HO gestisce solo le richieste sulle formazioni create da sé (e rivede quelle che ha già deciso).
-            qs = qs.exclude(snap_tipologia=TIPOLOGIA_EHS).filter(
-                Q(iscrizione__evento__created_by=user) | Q(processed_by=user))
+            # L'HO gestisce le richieste sulle formazioni create da sé o dal suo gruppo (L&D, Recruiting)
+            # e rivede quelle che ha già deciso.
+            qs = qs.exclude(snap_tipologia=TIPOLOGIA_EHS).filter(q_richieste_ho(user))
         else:
             return Response([], status=200)
         stato = request.query_params.get('stato')
         if stato:
             qs = qs.filter(stato=stato)
+        return Response(RichiestaCancellazioneSerializer(qs, many=True).data)
+
+    @staticmethod
+    def _da_vedere(user):
+        """?da_vedere=1: richieste sulle mie formazioni decise da altri, che non ho ancora segnato come viste."""
+        qs = (RichiestaCancellazione.objects.filter(autore_attivita=user, autore_visto=False)
+              .select_related('richiedente', 'richiedente__store', 'negozio', 'processed_by', 'autore_attivita')
+              .order_by('-processed_at'))
         return Response(RichiestaCancellazioneSerializer(qs, many=True).data)
 
     def post(self, request):
@@ -383,6 +419,7 @@ class RichiestaCancellazioneListCreateView(APIView):
         richiesta = RichiestaCancellazione.objects.create(
             iscrizione=iscrizione,
             richiedente=user,
+            autore_attivita=iscrizione.evento.created_by,
             negozio=iscrizione.user.store,
             motivazione=motivazione,
             snap_attivita_nome=iscrizione.evento.attivita.nome,
@@ -401,7 +438,7 @@ class RichiestaCancellazioneDetailView(APIView):
         try:
             richiesta = RichiestaCancellazione.objects.select_related(
                 'iscrizione', 'iscrizione__user', 'iscrizione__user__store',
-                'iscrizione__evento', 'iscrizione__evento__attivita',
+                'iscrizione__evento', 'iscrizione__evento__attivita', 'autore_attivita__ruolo',
             ).get(pk=pk)
         except RichiestaCancellazione.DoesNotExist:
             return Response(status=404)
@@ -410,10 +447,11 @@ class RichiestaCancellazioneDetailView(APIView):
         livello = request.user.livello_accesso
         if (ehs and livello == 'ho') or (not ehs and livello == 'admin_ehs'):
             return Response({'detail': 'Le richieste EHS le valida l\'EHS Admin, le altre Admin/HO.'}, status=403)
-        # L'HO decide solo sulle richieste delle formazioni create da sé.
-        if livello == 'ho' and not (richiesta.iscrizione and richiesta.iscrizione.evento.created_by_id == request.user.id):
-            return Response({'detail': "Puoi gestire solo le richieste sulle formazioni create da te: questa la gestisce "
-                                       "chi ha creato la formazione o l'Admin."}, status=403)
+        # L'HO decide sulle richieste delle formazioni create da sé o dal suo gruppo (L&D, Recruiting).
+        if livello == 'ho' and not ho_puo_decidere(request.user, richiesta):
+            return Response({'detail': "Puoi gestire solo le richieste sulle formazioni create da te o dal tuo gruppo "
+                                       "(L&D o Recruiting): questa la gestisce chi ha creato la formazione o l'Admin."},
+                            status=403)
 
         nuovo_stato = request.data.get('stato')
         if nuovo_stato not in ('approvata', 'rifiutata'):
@@ -431,8 +469,23 @@ class RichiestaCancellazioneDetailView(APIView):
         richiesta.processed_by = request.user
         richiesta.processed_at = timezone.now()
         richiesta.notifica_letta = False
+        # Decisa da un'altra persona: l'autore della formazione la ritrova con i dettagli finché non clicca "Visto".
+        if not ehs and richiesta.autore_attivita_id and richiesta.autore_attivita_id != request.user.id:
+            richiesta.autore_visto = False
         richiesta.save()
 
         return Response(RichiestaCancellazioneSerializer(richiesta).data)
 
 
+
+
+class RichiestaCancellazioneVistoView(APIView):
+    """POST /richieste-cancellazione/<pk>/visto/ — l'autore della formazione toglie dal suo elenco
+    una richiesta gestita da un'altra persona."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        aggiornate = RichiestaCancellazione.objects.filter(pk=pk, autore_attivita=request.user).update(autore_visto=True)
+        if not aggiornate:
+            return Response({'detail': 'Richiesta non trovata.'}, status=404)
+        return Response(status=204)

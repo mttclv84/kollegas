@@ -57,12 +57,34 @@ class RichiestaCancellazione(models.Model):
     )
     processed_at = models.DateTimeField(null=True, blank=True)
     notifica_letta = models.BooleanField(default=False)
+    # Chi ha creato la formazione (13/12/2026): resta anche quando l'iscrizione viene cancellata.
+    # Le richieste le vedono l'autore e gli HO del suo stesso gruppo (L&D o Recruiting).
+    autore_attivita = models.ForeignKey(
+        'users.User', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='richieste_su_mie_formazioni'
+    )
+    # False: decisa da un'altra persona e l'autore non ha ancora cliccato "Visto".
+    autore_visto = models.BooleanField(default=True)
     # Snapshot: filled when iscrizione is deleted so popup still shows info
     snap_attivita_nome = models.CharField(max_length=200, blank=True)
     snap_evento_data = models.DateField(null=True, blank=True)
     snap_partecipante_nome = models.CharField(max_length=200, blank=True)
     snap_store_nome = models.CharField(max_length=200, blank=True)
     snap_tipologia = models.CharField(max_length=20, blank=True)
+
+    def save(self, *args, **kwargs):
+        # Autore e dati della richiesta restano anche dopo che l'iscrizione viene cancellata.
+        if self.iscrizione_id:
+            isc = self.iscrizione
+            if self.autore_attivita_id is None:
+                self.autore_attivita_id = isc.evento.created_by_id
+            if not self.snap_partecipante_nome:
+                self.snap_partecipante_nome = f'{isc.user.cognome} {isc.user.nome}'
+            if not self.snap_attivita_nome:
+                self.snap_attivita_nome = isc.evento.attivita.nome
+            if not self.snap_evento_data:
+                self.snap_evento_data = isc.evento.data
+        super().save(*args, **kwargs)
 
     class Meta:
         verbose_name = 'Richiesta Cancellazione'
