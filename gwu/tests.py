@@ -331,6 +331,18 @@ class ValutazioniBPTest(TestCase):
         self.bp_u._negozio_attivo = self.s2  # cambia negozio in alto: vede solo quello
         self.assertEqual([r['cognome'] for r in self.bp.get('/api/gwu/valutazioni/').json()], ['Altro'])
 
+    def test_full_list_e_analytics_solo_del_negozio_scelto(self):
+        # 13/12/2026: al posto dello Storico, Full list e Analytics con le sole persone partite dal negozio scelto.
+        self.bp_u.negozi_gestiti.set([self.s1, self.s2])
+        self.assertTrue(self.bp.get('/api/gwu/accesso/').json()['full_list'])
+        self.assertTrue(self.bp.get('/api/gwu/accesso/').json()['analytics'])
+        self.bp_u._negozio_attivo = self.s1
+        self.assertEqual([r['cognome'] for r in self.bp.get('/api/gwu/full-list/').json()], ['Est'])
+        self.assertEqual([r['store_partenza'] for r in self.bp.get('/api/gwu/analytics/').json()['righe']], ['Arese'])
+        self.bp_u._negozio_attivo = self.s2
+        self.assertEqual([r['cognome'] for r in self.bp.get('/api/gwu/full-list/').json()], ['Altro'])
+        self.assertEqual(self.bp.get('/api/gwu/full-list/excel/').status_code, 403)  # Excel solo Admin
+
     def test_valuta_ra_chiude_15_giorni_dopo_inizio_tmt(self):
         from unittest import mock
         # EST da novembre: TMT dal 01/02/2027, VALUTA RA fino al 15/02 compreso.

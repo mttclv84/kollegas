@@ -40,8 +40,24 @@ def sola_visione_gwu(user):
     return getattr(user, 'livello_accesso', None) in LIVELLI_SOLA_VISIONE_GWU
 
 
+# P&C BP e SM (13/12/2026): Full list e Analytics solo con le persone partite dal negozio scelto in alto.
+LIVELLI_GWU_DEL_NEGOZIO = ('pcbp', 'storemgr')
+
+
+def gwu_del_negozio(user):
+    return getattr(user, 'livello_accesso', None) in LIVELLI_GWU_DEL_NEGOZIO
+
+
+def partenza_consentita(user):
+    """Per BP e SM l'id del negozio scelto in alto (solo le persone partite da lì); per gli altri None."""
+    if not gwu_del_negozio(user):
+        return None
+    from users.negozio import negozio_attivo_id
+    return negozio_attivo_id(user) or 0
+
+
 def ha_full_list(user):
-    return ha_sezione(user) or (user.is_authenticated and sola_visione_gwu(user))
+    return ha_sezione(user) or (user.is_authenticated and (sola_visione_gwu(user) or gwu_del_negozio(user)))
 
 
 class AccessoSezione(BasePermission):
@@ -99,7 +115,7 @@ def crea_profilo(cognome, nome, sesso, store, attivo=True, codice=None, ruolo=No
 
 def ha_analytics(user):
     return (getattr(user, 'livello_accesso', None) == 'admin' or bool(getattr(user, 'accesso_gwu_analytics', False))
-            or sola_visione_gwu(user))
+            or sola_visione_gwu(user) or gwu_del_negozio(user))
 
 
 class AccessoAnalytics(BasePermission):
@@ -502,6 +518,9 @@ class AnalyticsView(APIView):
         oggi = timezone.localdate()
         righe = []
         qs = PercorsoGWU.objects.select_related('utente', 'utente__ruolo', 'store_partenza', 'store_destinazione')
+        partenza = partenza_consentita(request.user)
+        if partenza is not None:
+            qs = qs.filter(store_partenza_id=partenza)
         for p in qs:
             u = p.utente
             righe.append({
@@ -569,11 +588,14 @@ def _cresciuto(p):
     return p.esito_finale == 'positivo' and ruolo not in RUOLI_DEL_PERCORSO
 
 
-def percorsi_full_list(params, oggi=None):
+def percorsi_full_list(params, oggi=None, partenza=None):
     """Tutti i percorsi (in corso e nello Storico), con i filtri della pagina.
-    Gli stessi filtri valgono per l'Excel, così si scarica esattamente quello che si vede."""
+    Gli stessi filtri valgono per l'Excel, così si scarica esattamente quello che si vede.
+    partenza: per BP e SM, solo le persone partite da quel negozio."""
     oggi = oggi or timezone.localdate()
     qs = _queryset().order_by('-data_start', 'cognome', 'nome')
+    if partenza is not None:
+        qs = qs.filter(store_partenza_id=partenza)
     if params.get('fy'):
         qs = qs.filter(fy=params['fy'])
     if params.get('edizione'):
@@ -631,7 +653,8 @@ class FullListView(APIView):
     permission_classes = [AccessoFullList]
 
     def get(self, request):
-        dati = PercorsoGWUSerializer(percorsi_full_list(request.query_params), many=True).data
+        dati = PercorsoGWUSerializer(percorsi_full_list(request.query_params, partenza=partenza_consentita(request.user)),
+                                     many=True).data
         if not ha_sezione(request.user):
             for riga in dati:
                 for campo in CAMPI_RISERVATI_STORICO:
