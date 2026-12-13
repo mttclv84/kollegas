@@ -513,6 +513,15 @@ class PercorsoCrescitaDeleteView(APIView):
 COGNOME_DEVELOPMENT_GUEST = 'Alaimo'
 
 
+# Development (13/12/2026): le persone del Regional Office 979 le vede solo l'Admin.
+CODICE_NEGOZIO_NASCOSTO_DEVELOPMENT = '979'
+
+
+def nascosto_in_development(chi_guarda, persona):
+    return (chi_guarda.livello_accesso != 'admin' and persona.store_id is not None
+            and persona.store.codice_store == CODICE_NEGOZIO_NASCOSTO_DEVELOPMENT)
+
+
 class DevelopmentSearchView(APIView):
     permission_classes = [IsAdminOrHOOrAreaEHS]
 
@@ -528,6 +537,8 @@ class DevelopmentSearchView(APIView):
             return Response(UserListSerializer(qs[:50], many=True).data)
         if not (nome or ruolo_id or store_id):
             return Response([])
+        if request.user.livello_accesso != 'admin':
+            qs = qs.exclude(store__codice_store=CODICE_NEGOZIO_NASCOSTO_DEVELOPMENT)
 
         if nome:
             qs = qs.filter(Q(cognome__icontains=nome) | Q(nome__icontains=nome))
@@ -549,6 +560,8 @@ class UserDevelopmentDetailView(APIView):
         except User.DoesNotExist:
             return Response({'detail': 'Non trovato.'}, status=404)
         if request.user.sola_lettura and user.cognome.lower() != COGNOME_DEVELOPMENT_GUEST.lower():
+            return Response({'detail': 'Non trovato.'}, status=404)
+        if nascosto_in_development(request.user, user):
             return Response({'detail': 'Non trovato.'}, status=404)
         percorso = PercorsoCrescita.objects.filter(user=user).select_related('created_by').order_by('-data')
 

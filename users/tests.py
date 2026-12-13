@@ -897,3 +897,30 @@ class AuditPrimaDopoTest(TestCase):
         self.assertIn('Persona: ', log.dettaglio)
         self.assertIn('Verdi', log.dettaglio)
         self.assertNotIn(f'user: {self.persona.id}', log.dettaglio)
+
+
+class DevelopmentRegionalOfficeTest(TestCase):
+    """Development: le persone del Regional Office 979 le vede solo l'Admin (13/12/2026)."""
+
+    def setUp(self):
+        self.ro = Store.objects.create(nome='Regional Office 979', codice_store='979', email_store='ro@x.it')
+        self.negozio = Store.objects.create(nome='Roma 270', codice_store='270', email_store='r270b@x.it')
+        self.in_ro = User.objects.create_user(email='ro1@x.it', password='x', cognome='Sede', nome='Anna', store=self.ro)
+        self.in_negozio = User.objects.create_user(email='n1@x.it', password='x', cognome='Sede', nome='Bruno', store=self.negozio)
+
+    def _c(self, livello):
+        u = User.objects.create_user(email=f'{livello}-dev@x.it', password='x', cognome='Z', nome='Z', livello_accesso=livello)
+        c = APIClient()
+        c.force_authenticate(u)
+        return c
+
+    def test_nascosti_tranne_admin(self):
+        for livello in ('ho', 'area', 'admin_ehs'):
+            c = self._c(livello)
+            nomi = {r['nome'] for r in c.get('/api/users/search/', {'nome': 'Sede'}).json()}
+            self.assertEqual(nomi, {'Bruno'}, livello)
+            self.assertEqual(c.get(f'/api/users/{self.in_ro.id}/development/').status_code, 404, livello)
+            self.assertEqual(c.get('/api/users/search/', {'store': self.ro.id}).json(), [], livello)
+        admin = self._c('admin')
+        self.assertEqual({r['nome'] for r in admin.get('/api/users/search/', {'nome': 'Sede'}).json()}, {'Anna', 'Bruno'})
+        self.assertEqual(admin.get(f'/api/users/{self.in_ro.id}/development/').status_code, 200)
