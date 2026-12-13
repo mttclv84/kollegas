@@ -536,7 +536,18 @@ class AnalyticsView(APIView):
                 'utente_attivo': u.is_active if u else None,
                 'utente_ruolo': u.ruolo.nome if u and u.ruolo_id else '',
             })
-        return Response({'oggi': oggi, 'righe': righe})
+        risposta = {'oggi': oggi, 'righe': righe}
+        if partenza is not None:
+            # BP e SM (13/12/2026): per "Successo per negozio" il confronto con tutti i negozi, senza nomi
+            # né dati personali: solo negozio, INT/EST, ruolo, FY, edizione ed esito.
+            from users.negozio import negozio_attivo
+            negozio = negozio_attivo(request.user)
+            risposta['mio_negozio'] = negozio.nome if negozio else ''
+            risposta['confronto_negozi'] = [
+                {'store_partenza': p.store_partenza.nome, 'provenienza': p.provenienza, 'ruolo_target': p.ruolo_target,
+                 'fy': p.fy, 'edizione': p.edizione, 'esito_finale': p.esito_finale}
+                for p in PercorsoGWU.objects.filter(store_partenza__isnull=False).select_related('store_partenza')]
+        return Response(risposta)
 
 
 class AccessiAnalyticsView(APIView):

@@ -339,6 +339,10 @@ class ValutazioniBPTest(TestCase):
         self.bp_u._negozio_attivo = self.s1
         self.assertEqual([r['cognome'] for r in self.bp.get('/api/gwu/full-list/').json()], ['Est'])
         self.assertEqual([r['store_partenza'] for r in self.bp.get('/api/gwu/analytics/').json()['righe']], ['Arese'])
+        analytics = self.bp.get('/api/gwu/analytics/').json()
+        self.assertEqual(analytics['mio_negozio'], 'Arese')
+        self.assertEqual(sorted(r['store_partenza'] for r in analytics['confronto_negozi']), ['Arese', 'Firenze'])
+        self.assertNotIn('cognome', analytics['confronto_negozi'][0])  # nel confronto nessun dato personale
         self.bp_u._negozio_attivo = self.s2
         self.assertEqual([r['cognome'] for r in self.bp.get('/api/gwu/full-list/').json()], ['Altro'])
         self.assertEqual(self.bp.get('/api/gwu/full-list/excel/').status_code, 403)  # Excel solo Admin
