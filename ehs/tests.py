@@ -1095,3 +1095,40 @@ class LavoratoriNonRATest(TestCase):
             EHSObbligo.objects.create(corso=corso, ruolo=tm)
         codici = {EHSCorso.objects.get(pk=c['id']).codice for c in services.completamento_obbligatori(ra=False)['corsi']}
         self.assertEqual(codici, {'LAV_GENERALE', 'LAV_RISCHIO_BASSO', 'LAV_RISCHIO_MEDIO'})
+
+
+class ImportaLavoratoriNonRATest(TestCase):
+    """--solo-lavoratori (13/12/2026): dall'Elenco completo solo Lavoratori Generale, Rischio basso e medio,
+    per chi ha quei corsi come obbligo del proprio ruolo; nient'altro, e nessun doppione."""
+
+    def test_solo_lavoratori(self):
+        import datetime
+        import io
+        import tempfile
+        import openpyxl
+        from django.core.management import call_command
+        from users.models import Role
+        from .models import EHSCorso, EHSFormazione, EHSObbligo
+        tm, dm = Role.objects.get_or_create(nome='Team Manager')[0], Role.objects.get_or_create(nome='Area BP')[0]
+        for codice in ('LAV_GENERALE', 'LAV_RISCHIO_BASSO', 'LAV_RISCHIO_MEDIO'):
+            EHSObbligo.objects.get_or_create(corso=EHSCorso.objects.get(codice=codice), ruolo=tm)
+        bari = Store.objects.create(nome='Bari', comune='Bari', provincia='BA', email_store='bl@s.it', codice_store='284')
+        anna = User.objects.create_user(email='al@x.it', password='x', cognome='Rossi', nome='Anna', store=bari, ruolo=tm)
+        User.objects.create_user(email='sl@x.it', password='x', cognome='Sede', nome='Sara', store=bari, ruolo=dm)
+        d1, d2 = datetime.datetime(2022, 3, 1), datetime.datetime(2022, 3, 8)
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = 'Elenco completo'
+        ws.append(['Anagrafica', None, None, None, None, 'Preposti', 'Lavoratori', None, None, None])
+        ws.append(['Negozio', 'Cognome', 'Nome', 'In forza', 'Job title', 'Particolare e aggiuntiva',
+                   'Lavoratori generale', 'Lavoratori specifica rischio basso', 'Lavoratori specifica rischio medio',
+                   'Lavoratori specifica rischio alto'])
+        ws.append(['284 Bari', 'Rossi', 'Anna', 'Sì', 'TM', d1, d1, d2, None, d2])
+        ws.append(['284 Bari', 'Sede', 'Sara', 'Sì', '', None, d1, d2, d2, None])
+        with tempfile.TemporaryDirectory() as cartella:
+            percorso = f'{cartella}/Elenco_completo.xlsx'
+            wb.save(percorso)
+            for _ in range(2):  # la seconda volta non crea doppioni
+                call_command('importa_formazione_ehs', percorso, '--solo-lavoratori', '--applica', stdout=io.StringIO())
+        reg = {(f.utente_id, f.corso.codice, f.data) for f in EHSFormazione.objects.select_related('corso')}
+        self.assertEqual(reg, {(anna.id, 'LAV_GENERALE', d1.date()), (anna.id, 'LAV_RISCHIO_BASSO', d2.date())})

@@ -54,6 +54,8 @@ COLONNE = {
     'lav_agg': r'^lavoratori aggiornamento$',
 }
 COLONNE_SOLO_RA = ('lav_generale', 'lav_basso', 'lav_medio', 'lav_alto', 'lav_agg')
+# --solo-lavoratori: colonne Lavoratori -> corso (Rischio alto escluso, in attesa di decisione).
+LAVORATORI_NON_RA = [('lav_generale', 'LAV_GENERALE'), ('lav_basso', 'LAV_RISCHIO_BASSO'), ('lav_medio', 'LAV_RISCHIO_MEDIO')]
 OBBLIGATORIE = ('cognome', 'nome')
 
 ANTINCENDIO, PRIMO_SOCCORSO = 'ANTINCENDIO', 'PRIMO_SOCCORSO'
@@ -190,8 +192,13 @@ class Command(BaseCommand):
         parser.add_argument('percorso', help='File .xlsx o cartella di file .xlsx')
         parser.add_argument('--negozio', help='Codice negozio (es. 280); di default dal nome del file')
         parser.add_argument('--applica', action='store_true')
+        # 13/12/2026: Lavoratori Generale, Rischio basso e medio anche per i ruoli di negozio non RA.
+        parser.add_argument('--solo-lavoratori', action='store_true',
+                            help='Importa solo le colonne Lavoratori (Generale, Rischio basso, Rischio medio) '
+                                 'per chi ha quei corsi come obbligo del proprio ruolo')
 
     def handle(self, *args, **options):
+        self.solo_lavoratori = options['solo_lavoratori']
         percorso = Path(options['percorso'])
         if percorso.is_dir():
             if options['negozio']:
@@ -224,8 +231,13 @@ class Command(BaseCommand):
                     raise CommandError(f'{f.name}: negozio {codice or "?"} non trovato (usa --negozio)')
                 lavori.append((f'{f.name} [{foglio}]', negozi[codice], col, righe))
 
-        codici = {c[1] for c in CORSI_DA_COLONNA} | {'DIRIGENTI'}
+        codici = {c[1] for c in CORSI_DA_COLONNA} | {'DIRIGENTI'} | {c for _, c in LAVORATORI_NON_RA}
         corsi = {c.codice: c for c in EHSCorso.objects.filter(codice__in=codici)}
+        # Ruoli che hanno ciascun corso Lavoratori come obbligo (per --solo-lavoratori).
+        from ehs.models import EHSObbligo
+        self.ruoli_con_obbligo = collections.defaultdict(set)
+        for o in EHSObbligo.objects.filter(corso__codice__in=[c for _, c in LAVORATORI_NON_RA], ruolo__isnull=False):
+            self.ruoli_con_obbligo[o.corso.codice].add(o.ruolo_id)
         for codice, nome in NOMI_CORSI.items():
             if codice not in corsi:
                 trovato = EHSCorso.objects.filter(nome__iexact=nome).first()
@@ -309,6 +321,14 @@ class Command(BaseCommand):
             if u.store_id != negozio.id:
                 self.log['abbinati in altro negozio (trasferiti?)'].append(
                     (nome_file, u.store.nome if u.store else None))
+
+            if self.solo_lavoratori:
+                for chiave, codice in LAVORATORI_NON_RA:
+                    data = data_valida(cella(riga, chiave))
+                    if data and codice in corsi and u.ruolo_id in self.ruoli_con_obbligo[codice]:
+                        self.registra(u, corsi[codice], data, ore_valide(cella(riga, f'{chiave}_ore')), False, nome_file,
+                                      note='Import Elenco completo (Lavoratori)')
+                continue
 
             fatti_corsi = set()
             for chiave, codice, aggiornamento, nota in CORSI_DA_COLONNA:
