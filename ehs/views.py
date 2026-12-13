@@ -1270,3 +1270,87 @@ class EHSRichiestaInserimentoDecisioneView(APIView):
         except services.TransizioneNonValida as e:
             return Response({'detail': str(e)}, status=400)
         return Response(_richiesta_inserimento_json(richiesta))
+
+
+# --- Storico delle richieste di modifica EHS decise -----------------------------
+
+LIVELLI_DECISORI_EHS = ('admin', 'admin_ehs')
+
+
+def _negozio_nome(store):
+    return store.nome if store else None
+
+
+class EHSStoricoRichiesteView(APIView):
+    """GET /ehs/storico-richieste/ — le richieste di modifica EHS già decise (fornitori da
+    validare, inserimenti manuali di formazione, cancellazioni di iscritti), con esito, chi
+    ha deciso e quando. L'Admin vede le decisioni di Admin e EHS Admin, l'EHS Admin solo le sue."""
+    permission_classes = [IsAdminEHS]
+
+    def get(self, request):
+        from participants.models import RichiestaCancellazione
+        from participants.views import TIPOLOGIA_EHS
+        from .models import EHSSessioneLog
+
+        user = request.user
+
+        def filtro(campo):
+            """Chi ha deciso: per l'Admin Admin ed EHS Admin, per l'EHS Admin solo sé stesso."""
+            if user.livello_accesso == 'admin':
+                return Q(**{f'{campo}__livello_accesso__in': LIVELLI_DECISORI_EHS})
+            return Q(**{campo: user})
+
+        righe = []
+
+        # Fornitori secondari e richieste eccezionali: la decisione è nel log della sessione.
+        for l in (EHSSessioneLog.objects.filter(filtro('utente'), stato_precedente='IN_APPROVAZIONE')
+                  .exclude(stato_nuovo='IN_APPROVAZIONE')
+                  .select_related('utente', 'sessione', 'sessione__corso', 'sessione__negozio',
+                                  'sessione__creata_da', 'sessione__fornitore_richiesto')):
+            s = l.sessione
+            rifiutata = l.stato_nuovo == 'RIFIUTATA' or 'non validato' in (l.nota or '')
+            righe.append({
+                'chiave': f'f{l.id}', 'tipo': 'fornitore', 'tipo_label': 'Fornitore da validare',
+                'esito': 'rifiutata' if rifiutata else 'approvata', 'deciso_il': l.timestamp,
+                'deciso_da': l.utente.nome_completo if l.utente else None,
+                'deciso_da_livello': l.utente.livello_accesso if l.utente else None,
+                'negozio': _negozio_nome(s.negozio), 'corso': s.corso.nome, 'persona': None,
+                'oggetto': (s.fornitore_richiesto.fornitore_ragione_sociale or s.fornitore_richiesto.nome_completo)
+                if s.fornitore_richiesto else None,
+                'richiesta_da': s.creata_da.nome_completo if s.creata_da else None,
+                'richiesta_il': s.creata_il, 'nota': l.nota,
+            })
+
+        for r in (EHSRichiestaInserimento.objects.filter(filtro('processed_by')).exclude(stato='pending')
+                  .select_related('utente', 'utente__store', 'corso', 'richiedente', 'processed_by')):
+            righe.append({
+                'chiave': f'i{r.id}', 'tipo': 'inserimento', 'tipo_label': 'Inserimento formazione',
+                'esito': r.stato, 'deciso_il': r.processed_at,
+                'deciso_da': r.processed_by.nome_completo, 'deciso_da_livello': r.processed_by.livello_accesso,
+                'negozio': _negozio_nome(r.utente.store), 'corso': r.corso.nome, 'persona': r.utente.nome_completo,
+                'oggetto': f'Svolta il {r.data.strftime("%d/%m/%Y")}',
+                'richiesta_da': r.richiedente.nome_completo if r.richiedente else None,
+                'richiesta_il': r.created_at, 'nota': r.motivazione,
+            })
+
+        for r in (RichiestaCancellazione.objects.filter(filtro('processed_by'), snap_tipologia=TIPOLOGIA_EHS)
+                  .exclude(stato='pending')
+                  .select_related('processed_by', 'richiedente', 'negozio', 'iscrizione__user',
+                                  'iscrizione__evento__attivita')):
+            isc = r.iscrizione
+            data_evento = isc.evento.data if isc else r.snap_evento_data
+            righe.append({
+                'chiave': f'c{r.id}', 'tipo': 'cancellazione', 'tipo_label': 'Cancellazione iscritto',
+                'esito': r.stato, 'deciso_il': r.processed_at,
+                'deciso_da': r.processed_by.nome_completo, 'deciso_da_livello': r.processed_by.livello_accesso,
+                'negozio': _negozio_nome(r.negozio) or r.snap_store_nome or None,
+                'corso': (isc.evento.attivita.nome if isc and isc.evento.attivita else r.snap_attivita_nome) or None,
+                'persona': (isc.user.nome_completo if isc else r.snap_partecipante_nome) or None,
+                'oggetto': f'Aula del {data_evento.strftime("%d/%m/%Y")}' if data_evento else None,
+                'richiesta_da': r.richiedente.nome_completo if r.richiedente else None,
+                'richiesta_il': r.created_at, 'nota': r.motivazione,
+            })
+
+        minimo = timezone.make_aware(timezone.datetime(2000, 1, 1))
+        righe.sort(key=lambda x: x['deciso_il'] or minimo, reverse=True)
+        return Response(righe)

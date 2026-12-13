@@ -162,6 +162,30 @@ class EHSFlussiTest(TestCase):
         services.decidi_eccezione(sessione, self.admin_ehs, False, 'Budget')
         self.assertEqual(sessione.stato, 'RIFIUTATA')
 
+    def test_storico_richieste_decise(self):
+        from .models import EHSRichiestaInserimento
+        admin = User.objects.create_user(email='admin@x.it', password='x', cognome='Ad', nome='Min',
+                                         livello_accesso='admin')
+        altro_ehs = User.objects.create_user(email='ehs2@x.it', password='x', cognome='Altro', nome='EHS',
+                                             livello_accesso='admin_ehs')
+        sessione = self._crea(fornitore=self.f_fuori, eccezionale=True, motivazione_eccezione='x')
+        services.decidi_eccezione(sessione, self.admin_ehs, False, 'Budget')
+        EHSRichiestaInserimento.objects.create(utente=self.collaboratore, corso=self.corso,
+                                               data=timezone.localdate(), motivazione='svolta', stato='pending')
+        richiesta = EHSRichiestaInserimento.objects.get()
+        services.decidi_richiesta_inserimento(richiesta, altro_ehs, approva=True)
+
+        tutte = self._client(admin).get('/api/ehs/storico-richieste/').json()
+        self.assertEqual({(r['tipo'], r['esito'], r['deciso_da']) for r in tutte},
+                         {('fornitore', 'rifiutata', 'Admin EHS'), ('inserimento', 'approvata', 'Altro EHS')})
+        fornitore = next(r for r in tutte if r['tipo'] == 'fornitore')
+        self.assertEqual((fornitore['negozio'], fornitore['corso'], fornitore['oggetto']),
+                         ('Firenze', 'Antincendio', 'Fuori Srl'))
+
+        sue = self._client(self.admin_ehs).get('/api/ehs/storico-richieste/').json()
+        self.assertEqual([(r['tipo'], r['deciso_da']) for r in sue], [('fornitore', 'Admin EHS')])
+        self.assertEqual(self._client(self.store_user).get('/api/ehs/storico-richieste/').status_code, 403)
+
     def test_non_disponibile_poi_eccezione(self):
         sessione = self._crea()
         services.dichiara_non_disponibile(sessione, self.f_rete, 'Agenda piena')

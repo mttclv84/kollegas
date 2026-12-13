@@ -4,7 +4,9 @@
 - Una verifica riuscita vale 8 ore su quel browser e scade prima dopo 30 minuti senza usare
   l'Area Riservata. Il browser manda la chiave della verifica nell'header X-Pin.
 - 5 PIN sbagliati: Area Riservata bloccata per 15 minuti. Tutto finisce nell'Audit Log.
-- PIN dimenticato: richiesta all'Admin, che lo azzera; l'Admin azzera il proprio con la password.
+- PIN dimenticato: richiesta all'Admin, che lo azzera. Il PIN di un Admin lo azzera un altro Admin
+  (mai sé stesso, né con la sola password: chi ruba la password non deve poter aggirare il PIN).
+- Admin e Admin EHS (13/12/2026): il PIN serve per entrare in tutta Kollegas, subito dopo la password.
 """
 import re
 import secrets
@@ -99,9 +101,26 @@ def pin_ehs_richiesto(request, user):
     return True
 
 
+# ---------------------------------------------------------------- Ingresso (13/12/2026)
+# Admin e Admin EHS: dopo la password serve il PIN per qualunque chiamata, non solo nelle due aree.
+# Restano libere solo quelle che servono a entrare: login e cambio password, il proprio profilo,
+# lo stato del PIN, crearlo, verificarlo, uscire e chiedere il reset.
+LIVELLI_PIN_ALL_INGRESSO = ('admin', 'admin_ehs')
+ESENTI_PIN_INGRESSO = re.compile(r'^/api/(auth/.*|me/|gwu/pin/(crea/|verifica/|esci/|dimenticato/)?)$')
+
+
+def pin_ingresso_richiesto(request, user):
+    if not _attivo() or not request.path.startswith('/api/') or getattr(user, 'visualizzato_da', None):
+        return False
+    return user.livello_accesso in LIVELLI_PIN_ALL_INGRESSO and not ESENTI_PIN_INGRESSO.match(request.path)
+
+
 def controlla_pin_ehs(request, user):
-    """Chiamata dall'autenticazione JWT: ferma le chiamate EHS senza PIN verificato."""
-    if pin_ehs_richiesto(request, user) and _sessione_di(user, request.META.get('HTTP_X_PIN', '')) is None:
+    """Chiamata dall'autenticazione JWT: ferma le chiamate EHS senza PIN verificato, e ogni
+    chiamata di Admin e Admin EHS senza PIN verificato."""
+    if not (pin_ingresso_richiesto(request, user) or pin_ehs_richiesto(request, user)):
+        return
+    if _sessione_di(user, request.META.get('HTTP_X_PIN', '')) is None:
         raise PinRichiesto()
 
 
@@ -142,8 +161,8 @@ class StatoPinView(APIView):
             'verificato': sessione_valida(request) is not None,
             'bloccato_fino': bloccato,
             'reset_in_attesa': RichiestaResetPin.objects.filter(utente=u, stato='pending').exists(),
-            'admin': u.livello_accesso == 'admin',
             'serve_in_ehs': u.livello_accesso not in LIVELLI_SENZA_PIN_EHS,
+            'serve_all_ingresso': u.livello_accesso in LIVELLI_PIN_ALL_INGRESSO,
         })
 
 
@@ -214,7 +233,7 @@ def azzera_pin(utente, admin):
 
 
 class DimenticatoView(APIView):
-    """Chi non è Admin manda la richiesta di reset; l'Admin azzera il proprio PIN con la password."""
+    """Richiesta di reset del PIN, per tutti: la gestisce l'Admin (per un Admin, un altro Admin)."""
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
@@ -222,12 +241,10 @@ class DimenticatoView(APIView):
         if getattr(u, 'visualizzato_da', None):
             return Response({'detail': 'Sola lettura.'}, status=403)
         if u.livello_accesso == 'admin':
-            if not u.check_password(str(request.data.get('password', ''))):
-                _log(u, 'accesso_fallito', u, 'Reset del PIN con password non riuscito')
-                return Response({'detail': 'Password non corretta.'}, status=400)
-            azzera_pin(u, u)
-            _log(u, 'modifica', u, 'PIN dell\'Area Riservata azzerato con la password')
-            return Response({'detail': 'PIN azzerato: creane uno nuovo.'})
+            if not RichiestaResetPin.objects.filter(utente=u, stato='pending').exists():
+                RichiestaResetPin.objects.create(utente=u)
+                _log(u, 'crea', u, 'Richiesta di reset del PIN')
+            return Response({'detail': 'Richiesta inviata: il tuo PIN lo può azzerare solo un altro Admin.'}, status=201)
         if not RichiestaResetPin.objects.filter(utente=u, stato='pending').exists():
             RichiestaResetPin.objects.create(utente=u)
             _log(u, 'crea', u, 'Richiesta di reset del PIN')
@@ -242,12 +259,14 @@ class RichiesteResetPinView(APIView):
         return Response([{
             'id': r.id, 'utente': r.utente_id, 'nome': r.utente.nome_completo, 'email': r.utente.email,
             'livello': r.utente.get_livello_accesso_display(), 'creata_il': r.creata_il,
-        } for r in RichiestaResetPin.objects.filter(stato='pending').select_related('utente')])
+        } for r in RichiestaResetPin.objects.filter(stato='pending').exclude(utente=request.user).select_related('utente')])
 
     def post(self, request, pk):
         r = RichiestaResetPin.objects.filter(pk=pk, stato='pending').select_related('utente').first()
         if not r:
             return Response({'detail': 'Richiesta non trovata o già gestita.'}, status=404)
+        if r.utente_id == request.user.id:
+            return Response({'detail': 'Il tuo PIN lo può azzerare solo un altro Admin.'}, status=403)
         if request.data.get('azione') == 'rifiuta':
             r.stato, r.gestita_da, r.gestita_il = 'rifiutata', request.user, timezone.now()
             r.save()
@@ -266,6 +285,8 @@ class AzzeraPinView(APIView):
         utente = get_user_model().objects.filter(pk=request.data.get('utente')).first()
         if not utente:
             return Response({'detail': 'Profilo non trovato.'}, status=404)
+        if utente.id == request.user.id:
+            return Response({'detail': 'Il tuo PIN lo può azzerare solo un altro Admin.'}, status=403)
         if not PinAreaRiservata.objects.filter(utente=utente).exists():
             return Response({'detail': f'{utente.nome_completo} non ha ancora un PIN.'}, status=400)
         azzera_pin(utente, request.user)

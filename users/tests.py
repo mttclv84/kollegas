@@ -858,3 +858,42 @@ class StorePCSoloDaGestioneStoreTest(TestCase):
         self.assertEqual(r.status_code, 400)
         u.refresh_from_db()
         self.assertEqual(u.livello_accesso, 'area')
+
+
+class AuditPrimaDopoTest(TestCase):
+    """Audit Log: il dettaglio dice cosa è cambiato, prima → dopo, con i nomi al posto dei codici."""
+
+    def setUp(self):
+        from users.models import Role
+        self.roma = Store.objects.create(nome='Roma 270', comune='Roma', provincia='RM', email_store='r270@x.it')
+        self.milano = Store.objects.create(nome='Milano 280', comune='Milano', provincia='MI', email_store='m280@x.it')
+        self.admin = User.objects.create_user(email='admin@x.it', password='x', cognome='A', nome='A',
+                                              livello_accesso='admin', store=self.roma)
+        self.tm = Role.objects.create(nome='Team Manager')
+        self.persona = User.objects.create_user(email='p@x.it', password='x', cognome='Verdi', nome='Bruno',
+                                                store=self.roma, ruolo=self.tm)
+        self.c = APIClient()
+        self.c.force_authenticate(self.admin)
+
+    def test_modifica_profilo_con_prima_e_dopo(self):
+        r = self.c.patch(f'/api/users/{self.persona.id}/', {'store': self.milano.id, 'long_absence': True},
+                         format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        log = AuditLog.objects.filter(azione='modifica', target_tipo='utente').get()
+        self.assertTrue(log.dettaglio.startswith('Negozio: Roma 270 (Roma) → Milano 280 (Milano)'), log.dettaglio)
+        self.assertIn('Long Absence: No → Sì', log.dettaglio)
+        self.assertNotIn('Modificato:', log.dettaglio)
+
+    def test_creazione_con_nomi(self):
+        evento = Evento.objects.create(
+            data=date.today() + timedelta(days=10), ora_inizio=time(9), ora_fine=time(13),
+            attivita=AttivitaCatalogo.objects.create(nome='Corso vendita', tipologia='ld'),
+            host=Host.objects.create(descrizione='Trainer', posizione='interno'))
+        r = self.c.post('/api/iscrizioni/', {'evento': evento.id, 'user': self.persona.id, 'stato': 'iscritto'},
+                        format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        log = AuditLog.objects.get(azione='crea')
+        self.assertIn('Creato: Iscrizione', log.dettaglio)
+        self.assertIn('Persona: ', log.dettaglio)
+        self.assertIn('Verdi', log.dettaglio)
+        self.assertNotIn(f'user: {self.persona.id}', log.dettaglio)

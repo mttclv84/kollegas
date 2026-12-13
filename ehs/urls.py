@@ -50,6 +50,7 @@ urlpatterns = [
     path('ehs/formazioni/', views.EHSFormazioneCreateView.as_view(), name='ehs-formazione-create'),
     path('ehs/formazioni/<int:pk>/', views.EHSFormazioneDetailView.as_view(), name='ehs-formazione-detail'),
     path('ehs/richieste-inserimento/', views.EHSRichiesteInserimentoView.as_view(), name='ehs-richieste-inserimento'),
+    path('ehs/storico-richieste/', views.EHSStoricoRichiesteView.as_view(), name='ehs-storico-richieste'),
     path('ehs/richieste-inserimento/<int:pk>/', views.EHSRichiestaInserimentoDecisioneView.as_view(), name='ehs-richiesta-inserimento-decisione'),
     path('ehs/cerca-formazioni/', views.EHSCercaFormazioniView.as_view(), name='ehs-cerca-formazioni'),
     path('ehs/completamento/', views.EHSCompletamentoView.as_view(), name='ehs-completamento'),

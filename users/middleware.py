@@ -39,9 +39,15 @@ class AuditMiddleware:
         except Exception:
             return self.get_response(request)
 
-        response = self.get_response(request)
+        from . import audit_modifiche
+        token = audit_modifiche.avvia()
         try:
-            self._registra(request, response, corpo, ultimo_id)
+            response = self.get_response(request)
+            raccolta = audit_modifiche.raccolta_attiva()
+        finally:
+            audit_modifiche.chiudi(token)
+        try:
+            self._registra(request, response, corpo, ultimo_id, raccolta)
         except Exception:
             # Il registro non deve mai bloccare l'operazione dell'utente.
             logger.exception('Audit automatico non riuscito per %s %s', request.method, request.path)
@@ -57,14 +63,24 @@ class AuditMiddleware:
             return {}
         return {k: v for k, v in dati.items() if not CAMPI_NASCOSTI.search(k)} if isinstance(dati, dict) else {}
 
-    def _registra(self, request, response, corpo, ultimo_id):
+    def _registra(self, request, response, corpo, ultimo_id, raccolta=None):
+        from .audit_modifiche import testo_modifiche
         from .models import AuditLog
 
         utente = getattr(request, 'user', None)
         if response.status_code >= 400 or not utente or not utente.is_authenticated:
             return
-        if AuditLog.objects.filter(id__gt=ultimo_id, actor=utente).exists():
-            return  # la vista ha già scritto la sua voce
+        modifiche = testo_modifiche(raccolta, corpo)
+        gia_scritta = AuditLog.objects.filter(id__gt=ultimo_id, actor=utente).order_by('-id').first()
+        if gia_scritta:
+            # La vista ha già scritto la sua voce: le si aggiunge il prima → dopo. "Modificato: Store"
+            # diventa superfluo quando c'è "Negozio: Roma → Milano".
+            if gia_scritta.azione == 'modifica' and modifiche and '→' not in gia_scritta.dettaglio:
+                vecchio = gia_scritta.dettaglio
+                gia_scritta.dettaglio = modifiche if vecchio.startswith(('Modificato:', 'Nessuna modifica')) or not vecchio \
+                    else f'{vecchio} · {modifiche}'
+                gia_scritta.save(update_fields=['dettaglio'])
+            return
 
         parti = [p for p in request.path[len('/api/'):].strip('/').split('/') if p]
         ids = [int(p) for p in parti if p.isdigit()]
@@ -82,7 +98,9 @@ class AuditMiddleware:
         dettaglio = []
         if sotto_azione:
             dettaglio.append(f'Azione: {sotto_azione.replace("-", " ").replace("/", " ")}')
-        if corpo:
+        if modifiche:
+            dettaglio.append(modifiche)
+        elif corpo:
             dettaglio.append(', '.join(f'{k}: {v}' for k, v in list(corpo.items())[:8])[:500])
 
         AuditLog.objects.create(

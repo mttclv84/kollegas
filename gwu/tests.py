@@ -522,6 +522,7 @@ class PinAreaEHSTest(TestCase):
 
 
 from django.test import override_settings  # noqa: E402
+from .models import RichiestaResetPin  # noqa: E402
 
 
 @override_settings(PIN_AREA_RISERVATA=True)
@@ -564,8 +565,45 @@ class PinAreaRiservataTest(TestCase):
         self.assertEqual(len(richieste), 1)
         self.assertEqual(admin.post(f"/api/gwu/pin/richieste/{richieste[0]['id']}/", {'azione': 'azzera'}, format='json').status_code, 200)
         self.assertFalse(self.c.get('/api/gwu/pin/').data['ha_pin'])
-        # l'Admin azzera il proprio PIN solo con la password giusta
+        # L'Admin non azzera mai il proprio PIN (né con la password): lo fa un altro Admin.
         admin.post('/api/gwu/pin/crea/', {'pin': '482917', 'conferma': '482917'}, format='json')
-        self.assertEqual(admin.post('/api/gwu/pin/dimenticato/', {'password': 'no'}, format='json').status_code, 400)
-        self.assertEqual(admin.post('/api/gwu/pin/dimenticato/', {'password': 'pw-admin'}, format='json').status_code, 200)
+        self.assertEqual(admin.post('/api/gwu/pin/dimenticato/', {'password': 'pw-admin'}, format='json').status_code, 201)
+        self.assertTrue(admin.get('/api/gwu/pin/').data['ha_pin'])
+        self.assertEqual(admin.get('/api/gwu/pin/richieste/').data, [])
+        propria = RichiestaResetPin.objects.get(utente=self.admin, stato='pending')
+        self.assertEqual(admin.post(f'/api/gwu/pin/richieste/{propria.id}/', {}, format='json').status_code, 403)
+        self.assertEqual(admin.post('/api/gwu/pin/azzera/', {'utente': self.admin.id}, format='json').status_code, 403)
+        altro = User.objects.create_user(email='a2@x.it', password='x', cognome='B', nome='B', livello_accesso='admin')
+        c2 = APIClient(); c2.force_authenticate(altro)
+        self.assertEqual(c2.post(f'/api/gwu/pin/richieste/{propria.id}/', {}, format='json').status_code, 200)
         self.assertFalse(admin.get('/api/gwu/pin/').data['ha_pin'])
+
+
+@override_settings(PIN_AREA_RISERVATA=True)
+class PinIngressoAdminTest(TestCase):
+    """Admin e Admin EHS (13/12/2026): dopo la password serve il PIN per entrare in tutta Kollegas."""
+
+    def _client(self, livello):
+        from rest_framework_simplejwt.tokens import RefreshToken
+        u = User.objects.create_user(email=f'{livello}@x.it', password='x', cognome=livello, nome='X', livello_accesso=livello)
+        c = APIClient()
+        c.credentials(HTTP_AUTHORIZATION=f'Bearer {RefreshToken.for_user(u).access_token}')
+        return c
+
+    def test_admin_e_admin_ehs_senza_pin_fermi_ovunque(self):
+        for livello in ('admin', 'admin_ehs'):
+            c = self._client(livello)
+            r = c.get('/api/eventi/')
+            self.assertEqual(r.status_code, 403, livello)
+            self.assertEqual(r.data['code'], 'pin_richiesto')
+            # Per entrare restano libere solo le chiamate del PIN e il proprio profilo.
+            self.assertEqual(c.get('/api/me/').status_code, 200)
+            stato = c.get('/api/gwu/pin/').json()
+            self.assertTrue(stato['serve_all_ingresso'])
+            chiave = c.post('/api/gwu/pin/crea/', {'pin': '482917', 'conferma': '482917'}, format='json').data['chiave']
+            self.assertEqual(c.get('/api/eventi/', HTTP_X_PIN=chiave).status_code, 200)
+
+    def test_altri_profili_senza_pin_fuori_dalle_aree(self):
+        c = self._client('ho')
+        self.assertEqual(c.get('/api/eventi/').status_code, 200)
+        self.assertFalse(c.get('/api/gwu/pin/').json()['serve_all_ingresso'])
