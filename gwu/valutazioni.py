@@ -119,15 +119,22 @@ def righe(percorsi, oggi):
 
 
 class ValutazioniView(APIView):
-    """GET /gwu/valutazioni/?storico=1 — le persone dei negozi del P&C BP."""
+    """GET /gwu/valutazioni/?storico=1 — le persone dei negozi del P&C BP.
+    ?tutte=1 (13/12/2026): in corso e storico insieme, per la Full list che li mostra in un'unica tabella.
+    L'SM vede gli esiti ma non valuta e non chiede sblocchi (sola lettura)."""
     permission_classes = [SoloBP]
 
     def get(self, request):
         oggi = timezone.localdate()
+        tutte = request.query_params.get('tutte') == '1'
         storico = request.query_params.get('storico') == '1'
         percorsi = [p for p in percorsi_del_bp(request.user).order_by('-data_start', 'cognome')
-                    if p.in_storico(oggi) == storico]
-        return Response(righe(percorsi, oggi))
+                    if tutte or p.in_storico(oggi) == storico]
+        dati = righe(percorsi, oggi)
+        if request.user.livello_accesso == 'storemgr':
+            for riga in dati:
+                riga.update(valuta_ra=False, valuta_tm=False, bloccata=False)
+        return Response(dati)
 
 
 class ValutaView(APIView):

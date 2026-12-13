@@ -342,6 +342,16 @@ class ValutazioniBPTest(TestCase):
         self.bp_u._negozio_attivo = self.s2
         self.assertEqual([r['cognome'] for r in self.bp.get('/api/gwu/full-list/').json()], ['Altro'])
         self.assertEqual(self.bp.get('/api/gwu/full-list/excel/').status_code, 403)  # Excel solo Admin
+        # Le valutazioni (in corso e storico insieme) per la Full list; l'SM non ha mai VALUTA.
+        self.bp_u._negozio_attivo = self.s1
+        from unittest import mock
+        with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 10)):
+            tutte = self.bp.get('/api/gwu/valutazioni/', {'tutte': 1}).json()
+            self.assertEqual([r['cognome'] for r in tutte], ['Est'])
+            self.assertTrue(tutte[0]['valuta_ra'])
+            User.objects.filter(pk=self.bp_u.pk).update(livello_accesso='storemgr')
+            self.bp_u.livello_accesso = 'storemgr'
+            self.assertFalse(self.bp.get('/api/gwu/valutazioni/', {'tutte': 1}).json()[0]['valuta_ra'])
 
     def test_valuta_ra_chiude_15_giorni_dopo_inizio_tmt(self):
         from unittest import mock
