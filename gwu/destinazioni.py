@@ -69,8 +69,9 @@ def gruppi(user, oggi=None):
             'data_nomina': nomina, 'visibile_dal': visibile_dal, 'aperto_dal': aperto_dal,
             'scadenza_trasferimento': scadenza, 'aperto': oggi >= aperto_dal,
             'modificabile': modificabile,
-            # La conferma (Salva e blocca) è solo dell'Admin (decisione del 17/12/2026).
-            'puo_bloccare': blocco is None and user.livello_accesso == 'admin',
+            # "Salva e blocca" lo premono gli Area Manager; la conferma definitiva dell'Admin è la
+            # COMUNICAZIONE (decisione del 17/12/2026).
+            'puo_bloccare': blocco is None and (sezione or modificabile),
             # Solo l'Admin sblocca, subito e senza richiesta; gli altri chiedono lo sblocco.
             'puo_sbloccare': blocco is not None and user.livello_accesso == 'admin',
             'stato': blocco.stato if blocco else 'aperto',

@@ -54,6 +54,12 @@ def _cambia_ruolo(utente, nome_ruolo, data, tipo, descrizione, autore):
     return True
 
 
+def comunicazione_inviata(percorso):
+    from .models import ComunicazioneDestinazioni
+    return ComunicazioneDestinazioni.objects.filter(
+        edizione=percorso.edizione, provenienza=percorso.provenienza, data_nomina=percorso.data_nomina).exists()
+
+
 def applica_automatismi(percorso, oggi=None, autore=None):
     """Esegue gli automatismi dovuti per un percorso. Restituisce le azioni fatte (testo)."""
     oggi = oggi or timezone.localdate()
@@ -94,8 +100,11 @@ def applica_automatismi(percorso, oggi=None, autore=None):
             percorso.esito_applicato = True
             aggiornati.append('esito_applicato')
 
+    # Il trasferimento parte solo se l'Admin ha dato la conferma definitiva con COMUNICAZIONE
+    # (decisione del 17/12/2026): senza, la persona resta nel suo negozio.
     if (not percorso.trasferimento_applicato and percorso.esito_finale == 'positivo'
-            and percorso.store_destinazione_id and oggi >= percorso.scadenza_trasferimento):
+            and percorso.store_destinazione_id and oggi >= percorso.scadenza_trasferimento
+            and comunicazione_inviata(percorso)):
         if utente.store_id != percorso.store_destinazione_id:
             utente.store = percorso.store_destinazione
             utente.save(update_fields=['store', 'updated_at'])

@@ -325,8 +325,6 @@ class SalvaBloccaView(APIView):
 
     def post(self, request):
         gruppo = trova_gruppo(request.data.get('chiave'), request.user)
-        if request.user.livello_accesso != 'admin':
-            raise PermissionDenied("Solo l'Admin conferma le destinazioni con Salva e blocca.")
         if gruppo is None or not gruppo['puo_bloccare']:
             raise PermissionDenied('Questa edizione non si può bloccare adesso.')
         mancanti = [f'{p.cognome} {p.nome}' for p in gruppo['persone'] if da_destinare(p) and not p.store_destinazione_id]
@@ -372,6 +370,9 @@ class ComunicazioneView(APIView):
             esistente.delete()
             return Response({'comunicazione': False})
         ComunicazioneDestinazioni.objects.create(inviata_da=request.user, **filtro)
+        # È la conferma definitiva: se la scadenza del trasferimento è già passata, si applica subito.
+        for p in gruppo['persone']:
+            applica_automatismi(p, autore=request.user)
         return Response({'comunicazione': True})
 
 

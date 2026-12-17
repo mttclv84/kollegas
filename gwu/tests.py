@@ -65,6 +65,8 @@ class AutomatismiTest(TestCase):
         self.u.refresh_from_db()
         self.assertEqual(self.u.ruolo.nome, 'Team Manager')
         self.assertEqual(self.u.store, self.s1)  # trasferimento entro il 1/05
+        from .models import ComunicazioneDestinazioni  # conferma definitiva dell'Admin
+        ComunicazioneDestinazioni.objects.create(edizione=p.edizione, provenienza=p.provenienza, data_nomina=p.data_nomina)
         applica_automatismi(p, D(2027, 5, 1))
         self.u.refresh_from_db()
         self.assertEqual(self.u.store, self.s2)
@@ -270,18 +272,32 @@ class BlocchiDestinazioniTest(TestCase):
             self.assertFalse(self.admin.post(url, {'chiave': chiave}, format='json').data['comunicazione'])
             self.assertFalse(self.dest.gruppi(self.area_u)[0]['comunicazione'])
 
+    def test_trasferimento_solo_dopo_comunicazione(self):
+        from .models import ComunicazioneDestinazioni
+        from .services import applica_automatismi
+        b = Store.objects.create(nome='Brescia', comune='Brescia', provincia='BS', codice_store='278', email_store='b@s.it')
+        self.pos.store_destinazione = b
+        self.pos.save()
+        applica_automatismi(self.pos, oggi=D(2027, 4, 2))  # scadenza passata, ma senza COMUNICAZIONE
+        self.pos.refresh_from_db(); self.pos.utente.refresh_from_db()
+        self.assertFalse(self.pos.trasferimento_applicato)
+        self.assertEqual(self.pos.utente.store_id, self.s.id)
+        ComunicazioneDestinazioni.objects.create(edizione='12.26', provenienza='INT', data_nomina=D(2027, 2, 28), inviata_da=self.admin_u)
+        applica_automatismi(self.pos, oggi=D(2027, 4, 2))
+        self.pos.refresh_from_db(); self.pos.utente.refresh_from_db()
+        self.assertTrue(self.pos.trasferimento_applicato)
+        self.assertEqual(self.pos.utente.store_id, b.id)
+
     def test_salva_blocca_e_sblocco(self):
         from unittest import mock
         with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 20)):
             chiave = self.dest.gruppi(self.area_u)[0]['chiave']
             self.assertEqual(self.area.patch(f'/api/gwu/destinazioni/{self.neg.id}/', {'store_destinazione': self.s.id}, format='json').status_code, 403)
             self.area.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'store_destinazione': self.s.id}, format='json')
-            r = self.admin.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json')
+            r = self.area.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json')
             self.assertEqual(r.status_code, 400)  # manca "Attesa"
             self.area.patch(f'/api/gwu/destinazioni/{self.attesa.id}/', {'store_destinazione': self.s.id}, format='json')
-            # La conferma è solo dell'Admin.
-            self.assertEqual(self.area.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json').status_code, 403)
-            self.assertEqual(self.admin.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json').status_code, 200)
+            self.assertEqual(self.area.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json').status_code, 200)
             self.assertEqual(self.area.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'nso': True}, format='json').status_code, 403)
             # Bloccata: non modifica più nessuno, nemmeno l'Admin.
             self.assertEqual(self.admin.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'nso': True}, format='json').status_code, 403)
