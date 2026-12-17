@@ -325,6 +325,8 @@ class SalvaBloccaView(APIView):
 
     def post(self, request):
         gruppo = trova_gruppo(request.data.get('chiave'), request.user)
+        if request.user.livello_accesso != 'admin':
+            raise PermissionDenied("Solo l'Admin conferma le destinazioni con Salva e blocca.")
         if gruppo is None or not gruppo['puo_bloccare']:
             raise PermissionDenied('Questa edizione non si può bloccare adesso.')
         mancanti = [f'{p.cognome} {p.nome}' for p in gruppo['persone'] if da_destinare(p) and not p.store_destinazione_id]

@@ -276,10 +276,12 @@ class BlocchiDestinazioniTest(TestCase):
             chiave = self.dest.gruppi(self.area_u)[0]['chiave']
             self.assertEqual(self.area.patch(f'/api/gwu/destinazioni/{self.neg.id}/', {'store_destinazione': self.s.id}, format='json').status_code, 403)
             self.area.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'store_destinazione': self.s.id}, format='json')
-            r = self.area.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json')
+            r = self.admin.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json')
             self.assertEqual(r.status_code, 400)  # manca "Attesa"
             self.area.patch(f'/api/gwu/destinazioni/{self.attesa.id}/', {'store_destinazione': self.s.id}, format='json')
-            self.assertEqual(self.area.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json').status_code, 200)
+            # La conferma è solo dell'Admin.
+            self.assertEqual(self.area.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json').status_code, 403)
+            self.assertEqual(self.admin.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json').status_code, 200)
             self.assertEqual(self.area.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'nso': True}, format='json').status_code, 403)
             # Bloccata: non modifica più nessuno, nemmeno l'Admin.
             self.assertEqual(self.admin.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'nso': True}, format='json').status_code, 403)

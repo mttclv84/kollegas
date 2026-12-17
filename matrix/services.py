@@ -1,4 +1,5 @@
 """Matrix: chi vede cosa, dati per i calcoli, spostamenti alla data."""
+import datetime
 import logging
 
 from django.db import transaction
@@ -126,19 +127,36 @@ def esegui_automatismi_giornalieri(oggi=None):
 
 
 def in_attesa_destinazione(oggi=None):
-    """GWU RA-TM che aspettano di sapere il negozio di destinazione: percorso in corso, non negativo,
-    con profilo, senza destinazione e non ancora trasferiti. In Matrix servono per simulare dove mandarli."""
+    """GWU RA-TM in attesa di sapere il negozio di destinazione (decisione del 17/12/2026): esito
+    positivo, finestra di valutazione aperta (da 40 giorni prima della nomina fino alla scadenza del
+    trasferimento), con profilo attivo, non ancora trasferiti e con l'edizione non ancora bloccata
+    dall'Admin. La destinazione già proposta (da Matrix o da Destinazioni GWU) arriva in 'proposta'."""
     from django.utils import timezone
+    from gwu import regole
     from gwu.destinazioni import da_destinare
-    from gwu.models import PercorsoGWU
+    from gwu.models import BloccoDestinazioni, PercorsoGWU, chiave_gruppo
     oggi = oggi or timezone.localdate()
-    qs = (PercorsoGWU.objects.filter(store_destinazione__isnull=True, utente__isnull=False, utente__is_active=True)
-          .select_related('utente', 'utente__store', 'store_partenza').order_by('data_nomina', 'cognome', 'nome'))
-    return [{
-        'utente': p.utente_id, 'cognome': p.utente.cognome, 'nome': p.utente.nome,
-        'ruolo_target': p.ruolo_target, 'negozio': p.utente.store_id,
-        'negozio_nome': p.utente.store.nome if p.utente.store_id else '',
-        'edizione': p.edizione, 'data_nomina': p.data_nomina,
-        'preferenza': p.get_preferenza_territoriale_display() if p.preferenza_territoriale else '',
-        'preferenza_note': p.preferenza_note, 'sesso': p.sesso or p.utente.sesso,
-    } for p in qs if da_destinare(p) and not p.in_storico(oggi)]
+    bloccati = {b.chiave for b in BloccoDestinazioni.objects.all()}
+    qs = (PercorsoGWU.objects
+          .filter(utente__isnull=False, utente__is_active=True,
+                  data_nomina__lte=oggi + datetime.timedelta(days=regole.GIORNI_PREAVVISO_FEEDBACK),
+                  data_nomina__gte=oggi - datetime.timedelta(days=62))
+          .select_related('utente', 'utente__store', 'store_destinazione', 'destinazione_inserita_da')
+          .order_by('data_nomina', 'cognome', 'nome'))
+    risultato = []
+    for p in qs:
+        if (p.esito_finale != 'positivo' or not da_destinare(p) or p.in_storico(oggi)
+                or not (p.data_richiesta_feedback <= oggi < p.scadenza_trasferimento)
+                or chiave_gruppo(p.edizione, p.provenienza, p.data_nomina) in bloccati):
+            continue
+        risultato.append({
+            'percorso': p.id, 'utente': p.utente_id, 'cognome': p.utente.cognome, 'nome': p.utente.nome,
+            'ruolo_target': p.ruolo_target, 'negozio': p.utente.store_id,
+            'negozio_nome': p.utente.store.nome if p.utente.store_id else '',
+            'edizione': p.edizione, 'provenienza': p.provenienza, 'data_nomina': p.data_nomina,
+            'preferenza': p.get_preferenza_territoriale_display() if p.preferenza_territoriale else '',
+            'preferenza_note': p.preferenza_note, 'sesso': p.sesso or p.utente.sesso,
+            'proposta': p.store_destinazione_id,
+            'proposta_da': p.destinazione_inserita_da.nome_completo if p.destinazione_inserita_da_id else '',
+        })
+    return risultato

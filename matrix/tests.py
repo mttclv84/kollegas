@@ -105,17 +105,33 @@ class MatrixTest(TestCase):
             self.assertEqual(r.status_code, 400, sbagliati)
 
     def test_in_attesa_di_destinazione(self):
-        from gwu.models import PercorsoGWU
+        from gwu.models import BloccoDestinazioni, PercorsoGWU
         gwu = Role.objects.create(nome='GWU RA-TM')
         u = User.objects.create_user(email='g@x.it', password='x', cognome='Bianchi', nome='Gio', store=self.a, ruolo=gwu)
+        v = User.objects.create_user(email='v@x.it', password='x', cognome='Verdi', nome='Ugo', store=self.a, ruolo=gwu)
         oggi = datetime.date.today()
         base = dict(provenienza='INT', data_start=oggi - datetime.timedelta(days=60),
-                    data_nomina=oggi + datetime.timedelta(days=60), store_partenza=self.a)
-        PercorsoGWU.objects.create(utente=u, cognome='Bianchi', nome='Gio', **base)
-        PercorsoGWU.objects.create(utente=self.p, cognome='Rossi', nome='Anna', store_destinazione=self.b, **base)  # ha già la destinazione
-        PercorsoGWU.objects.create(cognome='Senza', nome='Profilo', **base)  # nessun profilo Kollegas
+                    data_nomina=oggi + datetime.timedelta(days=30), store_partenza=self.a, edizione='12.26')
+        bianchi = PercorsoGWU.objects.create(utente=u, cognome='Bianchi', nome='Gio', esito_tm_training='positivo', **base)
+        PercorsoGWU.objects.create(utente=v, cognome='Verdi', nome='Ugo', **base)  # feedback non ancora arrivato
+        PercorsoGWU.objects.create(cognome='Senza', nome='Profilo', esito_tm_training='positivo', **base)
+        lontano = {**base, 'data_nomina': oggi + datetime.timedelta(days=60), 'edizione': '01.27'}
+        PercorsoGWU.objects.create(utente=self.p, cognome='Rossi', nome='Anna', esito_tm_training='positivo', **lontano)  # finestra non aperta
         dati = self.c(self.area).get('/api/matrix/dati/').json()
-        self.assertEqual([(x['utente'], x['ruolo_target']) for x in dati['in_attesa']], [(u.id, 'TM')])
+        self.assertEqual([(x['utente'], x['ruolo_target'], x['proposta']) for x in dati['in_attesa']], [(u.id, 'TM', None)])
+        self.assertTrue(dati['puo_proporre'])
+
+        # La destinazione scelta in Matrix arriva in Destinazioni GWU come proposta.
+        r = self.c(self.area).post('/api/matrix/destinazione/', {'utente': u.id, 'negozio': self.b.id}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        bianchi.refresh_from_db()
+        self.assertEqual(bianchi.store_destinazione_id, self.b.id)
+        self.assertEqual(self.c(self.area).get('/api/matrix/dati/').json()['in_attesa'][0]['proposta'], self.b.id)
+        self.assertEqual(self.c(self.area).post('/api/matrix/destinazione/', {'utente': v.id, 'negozio': self.b.id},
+                                                format='json').status_code, 400)
+        # Bloccata dall'Admin: non è più in attesa.
+        BloccoDestinazioni.objects.create(edizione='12.26', provenienza='INT', data_nomina=base['data_nomina'], bloccato_da=self.admin)
+        self.assertEqual(self.c(self.area).get('/api/matrix/dati/').json()['in_attesa'], [])
 
     def test_compleanno_senza_anno(self):
         r = self.c(self.area).patch(f'/api/matrix/compleanno/{self.p.id}/', {'giorno': 29, 'mese': 2}, format='json')
