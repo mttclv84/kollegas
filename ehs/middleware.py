@@ -32,4 +32,11 @@ class AutomatismiGiornalieriMiddleware:
             except Exception:
                 logger.exception('Automatismi GWU giornalieri non riusciti')
                 self.ultimo_giorno = None
+            try:
+                # Matrix (17/12/2026): gli spostamenti diventano effettivi alla loro data.
+                from matrix.services import esegui_automatismi_giornalieri as automatismi_matrix
+                automatismi_matrix()
+            except Exception:
+                logger.exception('Automatismi Matrix giornalieri non riusciti')
+                self.ultimo_giorno = None
         return self.get_response(request)

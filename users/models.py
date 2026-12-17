@@ -98,6 +98,11 @@ class User(AbstractBaseUser, PermissionsMixin):
     accesso_gwu = models.BooleanField(default=False)
     # Analytics GWU: solo le persone che l'Admin aggiunge (l'Admin la vede sempre).
     accesso_gwu_analytics = models.BooleanField(default=False)
+    # Matrix (Area Riservata, 17/12/2026): Admin e Area la vedono sempre, gli altri se l'Admin la sblocca.
+    accesso_matrix = models.BooleanField(default=False)
+    # Compleanno senza anno (17/12/2026): solo giorno e mese, per ricordarlo.
+    compleanno_giorno = models.PositiveSmallIntegerField(null=True, blank=True)
+    compleanno_mese = models.PositiveSmallIntegerField(null=True, blank=True)
     # Password temporanea: al primo accesso va sostituita, entro la scadenza.
     deve_cambiare_password = models.BooleanField(default=False)
     password_scadenza = models.DateTimeField(null=True, blank=True)

@@ -20,6 +20,7 @@ urlpatterns = [
     path('api/', include('assistenza.urls')),
     path('api/', include('gwu.urls')),
     path('api/', include('posta.urls')),
+    path('api/', include('matrix.urls')),
     # File caricati (archiviati nel database): pubblici solo i percorsi ammessi, es. foto.
     path('media/<path:nome>', servi_media, name='media'),
 ]

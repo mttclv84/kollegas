@@ -1,0 +1,94 @@
+import datetime
+
+from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
+
+from stores.models import Area, Store, StoreCluster
+from users.models import PercorsoCrescita, Role, User
+
+from .models import ControlloGiornalieroMatrix, SpostamentoPianificato
+from .services import esegui_automatismi_giornalieri
+
+
+@override_settings(PIN_AREA_RISERVATA=False)
+class MatrixTest(TestCase):
+    def setUp(self):
+        self.a = Store.objects.create(nome='Arese 270', comune='Arese', provincia='MI', codice_store='270', email_store='a@s.it')
+        self.b = Store.objects.create(nome='Bari 284', comune='Bari', provincia='BA', codice_store='284', email_store='b@s.it')
+        StoreCluster.objects.create(store=self.a, department_managers=3, team_managers=5)
+        area = Area.objects.create(numero=1, area_manager_retail='Mario')
+        area.stores.add(self.a, self.b)
+        self.dm = Role.objects.create(nome='Department Manager')
+        self.tm = Role.objects.create(nome='Team Manager')
+        Role.objects.create(nome='Visual Manager')
+        self.admin = User.objects.create_user(email='ad@x.it', password='x', cognome='A', nome='D', livello_accesso='admin')
+        self.area = User.objects.create_user(email='ar@x.it', password='x', cognome='Ar', nome='Ea', livello_accesso='area')
+        self.ho = User.objects.create_user(email='ho@x.it', password='x', cognome='H', nome='O', livello_accesso='ho')
+        self.p = User.objects.create_user(email='p@x.it', password='x', cognome='Rossi', nome='Anna', store=self.a, ruolo=self.dm, sesso='F')
+        User.objects.create_user(email='q@x.it', password='x', cognome='Verdi', nome='Luca', store=self.a, ruolo=self.tm, long_absence=True)
+
+    def c(self, u):
+        c = APIClient(); c.force_authenticate(u); return c
+
+    def test_accessi(self):
+        self.assertEqual(self.c(self.ho).get('/api/matrix/dati/').status_code, 403)
+        self.assertEqual(self.c(self.area).get('/api/matrix/dati/').status_code, 200)
+        self.c(self.admin).post('/api/matrix/accessi/', {'utente': self.ho.id, 'accesso': True}, format='json')
+        self.ho.refresh_from_db()
+        self.assertEqual(self.c(self.ho).get('/api/matrix/dati/').status_code, 200)
+        # gli Area non decidono gli spostamenti
+        r = self.c(self.area).post('/api/matrix/spostamenti/', {'mosse': []}, format='json')
+        self.assertEqual(r.status_code, 403)
+
+    def test_dati(self):
+        d = self.c(self.admin).get('/api/matrix/dati/').json()
+        arese = next(n for n in d['negozi'] if n['id'] == self.a.id)
+        self.assertEqual((arese['ideale']['DM'], arese['ideale']['TM'], arese['area']['numero']), (3, 5, 1))
+        self.assertEqual({p['cognome']: (p['ruolo'], p['long_absence']) for p in d['persone']},
+                         {'Rossi': ('DM', False), 'Verdi': ('TM', True)})
+
+    def test_spostamento_alla_data(self):
+        domani = datetime.date.today() + datetime.timedelta(days=1)
+        r = self.c(self.admin).post('/api/matrix/spostamenti/', {'mosse': [
+            {'utente': self.p.id, 'negozio_a': self.b.id, 'ruolo_a': 'TM', 'data_effettiva': domani.isoformat()}]}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.store_id, self.a.id)  # fino al giorno prima resta com'è
+        ControlloGiornalieroMatrix.objects.all().delete()
+        esegui_automatismi_giornalieri(domani)
+        self.p.refresh_from_db()
+        self.assertEqual((self.p.store_id, self.p.ruolo_id), (self.b.id, self.tm.id))
+        self.assertEqual(SpostamentoPianificato.objects.get().stato, 'applicato')
+        self.assertTrue(PercorsoCrescita.objects.filter(user=self.p, tipo_evento='trasferimento').exists())
+
+    def test_oggi_subito_e_annullamento(self):
+        oggi = datetime.date.today().isoformat()
+        self.c(self.admin).post('/api/matrix/spostamenti/', {'mosse': [
+            {'utente': self.p.id, 'negozio_a': self.b.id, 'data_effettiva': oggi}]}, format='json')
+        self.p.refresh_from_db()
+        self.assertEqual((self.p.store_id, self.p.ruolo_id), (self.b.id, self.dm.id))
+        futura = (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
+        self.c(self.admin).post('/api/matrix/spostamenti/', {'mosse': [
+            {'utente': self.p.id, 'negozio_a': self.a.id, 'data_effettiva': futura}]}, format='json')
+        s = SpostamentoPianificato.objects.get(stato='programmato')
+        self.assertEqual(self.c(self.admin).delete(f'/api/matrix/spostamenti/{s.id}/').status_code, 204)
+        self.assertEqual(SpostamentoPianificato.objects.get(pk=s.id).stato, 'annullato')
+
+    def test_simulazione_non_cambia_nulla(self):
+        r = self.c(self.area).post('/api/matrix/simulazioni/', {'nome': 'Prova', 'mosse': [
+            {'utente': self.p.id, 'negozio_a': self.b.id}]}, format='json')
+        self.assertEqual(r.status_code, 201)
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.store_id, self.a.id)
+        self.assertEqual(len(self.c(self.area).get('/api/matrix/simulazioni/').json()), 1)
+        self.assertEqual(len(self.c(self.admin).get('/api/matrix/simulazioni/').json()), 0)  # solo le proprie
+
+    def test_compleanno_senza_anno(self):
+        r = self.c(self.area).patch(f'/api/matrix/compleanno/{self.p.id}/', {'giorno': 29, 'mese': 2}, format='json')
+        self.assertEqual(r.json(), {'giorno': 29, 'mese': 2})
+        self.assertEqual(self.c(self.area).patch(f'/api/matrix/compleanno/{self.p.id}/', {'giorno': 31, 'mese': 4},
+                                                 format='json').status_code, 400)
+
+    def test_team_ideal_solo_admin(self):
+        self.assertEqual(self.c(self.area).patch(f'/api/matrix/ideale/{self.a.id}/', {'DM': 4}, format='json').status_code, 403)
+        self.assertEqual(self.c(self.admin).patch(f'/api/matrix/ideale/{self.a.id}/', {'DM': 4}, format='json').json()['DM'], 4)

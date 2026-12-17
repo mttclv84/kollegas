@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     'assistenza',
     'gwu',
     'posta',
+    'matrix',
     'django_filters',
 ]
 
