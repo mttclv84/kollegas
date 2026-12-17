@@ -262,10 +262,10 @@ class EHSFlussiTest(TestCase):
         self.assertEqual(sessione.stato, 'ANNULLATA')
 
     def test_annullamento_aula_5_giorni_lavorativi(self):
-        """17/12/2026: l'aula si annulla fino a 5 giorni lavorativi prima; un iscritto si toglie fino a 3 giorni prima."""
+        """17/12/2026: aula e iscritti si cancellano fino a 5 giorni lavorativi prima."""
         sessione = self._conferma(self._crea(), giorni=4)  # 4 giorni di calendario: meno di 5 lavorativi
         Iscrizione.objects.create(evento=sessione.calendario_evento, user=self.collaboratore, stato='iscritto')
-        self.assertTrue(services.cancellazione_consentita(sessione, self.store_user))
+        self.assertFalse(services.cancellazione_consentita(sessione, self.store_user))
         self.assertFalse(services.annullamento_aula_consentito(sessione, self.store_user))
         with self.assertRaises(TransizioneNonValida):
             services.annulla_sessione(sessione, self.f_rete)

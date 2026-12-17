@@ -14,8 +14,8 @@ from users.permissions import IsAdminOrHOEHS, IsAdminOrHOOrArea, CanManageUsers,
 
 GIORNI_BLOCCO = 12
 # Per le formazioni EHS lo store può cancellare un iscritto fino a 3 giorni prima
-# (vedi ehs.services.GIORNI_LIMITE_CANCELLAZIONE); dopo serve una richiesta di cancellazione.
-GIORNI_BLOCCO_EHS = 3
+# (5 giorni lavorativi, vedi ehs.services.ultimo_giorno_preavviso); dopo serve una richiesta di cancellazione.
+GIORNI_BLOCCO_EHS = 5  # lavorativi: vedi oltre_soglia
 TIPOLOGIA_EHS = 'ehs'
 
 # Richieste di modifica sulle formazioni L&D (13/12/2026): le vede e le gestisce tutto il gruppo
@@ -47,6 +47,20 @@ def ho_puo_decidere(user, richiesta):
 
 def giorni_blocco(evento):
     return GIORNI_BLOCCO_EHS if evento.is_ehs else GIORNI_BLOCCO
+
+
+def oltre_soglia(evento):
+    """True se lo store non può più togliere da solo un iscritto (serve la richiesta di cancellazione).
+    EHS (17/12/2026): fino a 5 giorni lavorativi prima; altre formazioni: 12 giorni prima."""
+    giorno = prima_data(evento)
+    if evento.is_ehs:
+        from ehs.services import ultimo_giorno_preavviso
+        return date.today() > ultimo_giorno_preavviso(giorno)
+    return (giorno - date.today()).days < GIORNI_BLOCCO
+
+
+def testo_soglia(evento):
+    return '5 giorni lavorativi' if evento.is_ehs else f'{GIORNI_BLOCCO} giorni'
 
 
 # Trascorsi 7 giorni dalla data, l'aula è chiusa: i partecipanti restano consultabili,
@@ -199,11 +213,9 @@ class IscrizioneDetailView(generics.RetrieveUpdateDestroyAPIView):
                 rimuovi_partecipante_completata(sessione, iscrizione.user)
         if opera_per_negozio(user):
             # Edizione su più giornate: conta la prima giornata.
-            delta = (prima_data(iscrizione.evento) - date.today()).days
-            soglia = giorni_blocco(iscrizione.evento)
-            if delta < soglia:
+            if oltre_soglia(iscrizione.evento):
                 return Response(
-                    {'detail': f'Eliminazione bloccata: mancano meno di {soglia} giorni all\'evento. Invia una richiesta di cancellazione.'},
+                    {'detail': f'Eliminazione bloccata: mancano meno di {testo_soglia(iscrizione.evento)} all\'evento. Invia una richiesta di cancellazione.'},
                     status=status.HTTP_403_FORBIDDEN
                 )
         giornate_sorelle(iscrizione).delete()
@@ -411,10 +423,8 @@ class RichiestaCancellazioneListCreateView(APIView):
         if opera_per_negozio(user) and iscrizione.user.store_id != negozio_attivo_id(user):
             return Response({'detail': 'Iscrizione non di questo store.'}, status=403)
 
-        delta = (prima_data(iscrizione.evento) - date.today()).days
-        soglia = giorni_blocco(iscrizione.evento)
-        if delta >= soglia:
-            return Response({'detail': f'Puoi eliminare direttamente (più di {soglia} giorni all\'evento).'}, status=400)
+        if not oltre_soglia(iscrizione.evento):
+            return Response({'detail': f'Puoi eliminare direttamente (più di {testo_soglia(iscrizione.evento)} all\'evento).'}, status=400)
 
         richiesta = RichiestaCancellazione.objects.create(
             iscrizione=iscrizione,

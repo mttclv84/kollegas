@@ -21,10 +21,10 @@ RUOLI_APPROVAZIONE_ECCEZIONI = ('admin', 'admin_ehs')
 
 # Store e fornitore possono cancellare iscritti o l'intera formazione confermata solo
 # fino a questo numero di giorni prima della data; dopo resta possibile solo all'Admin.
-GIORNI_LIMITE_CANCELLAZIONE = 3
-# Annullare un'aula confermata (17/12/2026, richiesta dei fornitori): almeno 5 giorni lavorativi
-# prima (lunedì-venerdì; le festività non sono contate). Togliere un iscritto resta a 3 giorni.
+# Preavviso EHS (17/12/2026): annullare l'aula e togliere un iscritto si può fino a 5 giorni
+# lavorativi prima (lunedì-venerdì; le festività non sono contate). Prima erano 3 giorni.
 GIORNI_LAVORATIVI_ANNULLAMENTO_AULA = 5
+GIORNI_LIMITE_CANCELLAZIONE = GIORNI_LAVORATIVI_ANNULLAMENTO_AULA
 # Finestra del pannello "Alert scadenze" e del popup di scadenza per lo store.
 GIORNI_ALERT_SCADENZA = 45
 # Un'aula non parte mai con meno di PARTECIPANTI_MINIMI iscritti: GIORNI_AVVISO_MINIMO
@@ -629,26 +629,29 @@ def aggiorna_link_online(sessione, utente, link):
 
 def cancellazione_consentita(sessione, utente):
     """Store e fornitore possono cancellare iscritti o la formazione confermata solo
-    fino a GIORNI_LIMITE_CANCELLAZIONE giorni prima della data; Admin/HO sempre.
+    fino a 5 giorni lavorativi prima della data; Admin/HO sempre.
     Prima della conferma non c'è ancora una data fissata e la regola non si applica."""
     if utente.livello_accesso in RUOLI_ADMIN:
         return True
     if sessione.stato != 'CONFERMATA' or not sessione.data_confermata:
         return True
-    return timezone.now() <= sessione.data_confermata - timedelta(days=GIORNI_LIMITE_CANCELLAZIONE)
+    return timezone.localdate() <= ultimo_giorno_annullamento(sessione)
 
 
-def ultimo_giorno_annullamento(sessione):
-    """Ultimo giorno in cui l'aula confermata si può annullare: 5 giorni lavorativi prima."""
-    if not sessione.data_confermata:
-        return None
-    giorno = timezone.localtime(sessione.data_confermata).date()
+def ultimo_giorno_preavviso(giorno):
+    """Ultimo giorno utile per annullare o togliere iscritti: 5 giorni lavorativi prima di `giorno`."""
     contati = 0
     while contati < GIORNI_LAVORATIVI_ANNULLAMENTO_AULA:
         giorno -= timedelta(days=1)
         if giorno.weekday() < 5:
             contati += 1
     return giorno
+
+
+def ultimo_giorno_annullamento(sessione):
+    if not sessione.data_confermata:
+        return None
+    return ultimo_giorno_preavviso(timezone.localtime(sessione.data_confermata).date())
 
 
 def annullamento_aula_consentito(sessione, utente):
@@ -662,8 +665,8 @@ def annullamento_aula_consentito(sessione, utente):
 def _verifica_cancellazione(sessione, utente, cosa):
     if not cancellazione_consentita(sessione, utente):
         raise TransizioneNonValida(
-            f'Non è più possibile cancellare {cosa}: mancano meno di {GIORNI_LIMITE_CANCELLAZIONE} giorni '
-            f'alla formazione. Contatta l\'EHS Admin.'
+            f'Non è più possibile cancellare {cosa}: andava fatto almeno {GIORNI_LIMITE_CANCELLAZIONE} giorni '
+            f'lavorativi prima (entro il {ultimo_giorno_annullamento(sessione):%d/%m/%Y}). Contatta l\'EHS Admin.'
         )
 
 
