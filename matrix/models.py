@@ -13,6 +13,8 @@ class Simulazione(models.Model):
     creata_da = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='simulazioni_matrix')
     creata_il = models.DateTimeField(auto_now_add=True)
     aggiornata_il = models.DateTimeField(auto_now=True)
+    # Ritocchi ai numeri fatti direttamente nello schema: {"<negozio_id>": {"TM": +1, "DM": -1}}.
+    ritocchi = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ['-aggiornata_il']

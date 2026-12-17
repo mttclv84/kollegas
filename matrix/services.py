@@ -123,3 +123,22 @@ def esegui_automatismi_giornalieri(oggi=None):
             logger.exception('Spostamento Matrix %s non applicato', s.id)
     logger.info('Matrix: %s spostamenti applicati', fatti)
     return fatti
+
+
+def in_attesa_destinazione(oggi=None):
+    """GWU RA-TM che aspettano di sapere il negozio di destinazione: percorso in corso, non negativo,
+    con profilo, senza destinazione e non ancora trasferiti. In Matrix servono per simulare dove mandarli."""
+    from django.utils import timezone
+    from gwu.destinazioni import da_destinare
+    from gwu.models import PercorsoGWU
+    oggi = oggi or timezone.localdate()
+    qs = (PercorsoGWU.objects.filter(store_destinazione__isnull=True, utente__isnull=False, utente__is_active=True)
+          .select_related('utente', 'utente__store', 'store_partenza').order_by('data_nomina', 'cognome', 'nome'))
+    return [{
+        'utente': p.utente_id, 'cognome': p.utente.cognome, 'nome': p.utente.nome,
+        'ruolo_target': p.ruolo_target, 'negozio': p.utente.store_id,
+        'negozio_nome': p.utente.store.nome if p.utente.store_id else '',
+        'edizione': p.edizione, 'data_nomina': p.data_nomina,
+        'preferenza': p.get_preferenza_territoriale_display() if p.preferenza_territoriale else '',
+        'preferenza_note': p.preferenza_note, 'sesso': p.sesso or p.utente.sesso,
+    } for p in qs if da_destinare(p) and not p.in_storico(oggi)]

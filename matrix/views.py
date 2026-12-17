@@ -15,7 +15,7 @@ from users.models import AuditLog, Role, User
 
 from .models import MossaSimulazione, Simulazione, SpostamentoPianificato
 from .services import (CAMPI_IDEALE, CHIAVE_RUOLO, RUOLI_MATRIX, _ruolo_per_chiave, crea_spostamento, ha_matrix, ideale,
-                       negozi_matrix, persone_matrix, puo_decidere, riga_persona)
+                       in_attesa_destinazione, negozi_matrix, persone_matrix, puo_decidere, riga_persona)
 
 
 class AccessoMatrix(BasePermission):
@@ -74,6 +74,7 @@ class DatiView(APIView):
                 'data_effettiva': s.data_effettiva, 'nota': s.nota,
                 'creato_da': s.creato_da.email if s.creato_da_id else '',
             } for s in spostamenti],
+            'in_attesa': in_attesa_destinazione(),
             'admin': puo_decidere(request.user),
         })
 
@@ -119,9 +120,32 @@ def _mosse_valide(mosse):
     return risultato, None
 
 
+def _ritocchi_validi(valore):
+    """{negozio_id: {ruolo: intero}} → dizionario pulito (solo negozi esistenti, ruoli Matrix, ±50)."""
+    if not valore:
+        return {}, None
+    if not isinstance(valore, dict):
+        return None, 'Ritocchi non validi.'
+    ruoli = {k for k, _ in RUOLI_MATRIX}
+    ids = set(Store.objects.filter(pk__in=[k for k in valore if str(k).isdigit()]).values_list('id', flat=True))
+    pulito = {}
+    for neg, per_ruolo in valore.items():
+        if not str(neg).isdigit() or int(neg) not in ids or not isinstance(per_ruolo, dict):
+            return None, 'Ritocchi non validi.'
+        riga = {}
+        for r, v in per_ruolo.items():
+            if r not in ruoli or not isinstance(v, int) or isinstance(v, bool) or not -50 <= v <= 50:
+                return None, 'Ritocchi non validi.'
+            if v:
+                riga[r] = v
+        if riga:
+            pulito[str(neg)] = riga
+    return pulito, None
+
+
 def _simulazione(s):
     return {'id': s.id, 'nome': s.nome, 'aggiornata_il': s.aggiornata_il,
-            'creata_da': s.creata_da.email,
+            'creata_da': s.creata_da.email, 'ritocchi': s.ritocchi or {},
             'mosse': [{'utente': m.utente_id, 'negozio_a': m.negozio_a_id,
                        'ruolo_a': next((k for k, nomi in RUOLI_MATRIX if m.ruolo_a and m.ruolo_a.nome in nomi), None),
                        'data_effettiva': m.data_effettiva} for m in s.mosse.select_related('ruolo_a')]}
@@ -139,10 +163,11 @@ class SimulazioniView(APIView):
         if not nome:
             return Response({'detail': 'Dai un nome alla simulazione.'}, status=400)
         mosse, errore = _mosse_valide(request.data.get('mosse'))
-        if errore:
-            return Response({'detail': errore}, status=400)
+        ritocchi, errore_r = _ritocchi_validi(request.data.get('ritocchi'))
+        if errore or errore_r:
+            return Response({'detail': errore or errore_r}, status=400)
         with transaction.atomic():
-            s = Simulazione.objects.create(nome=nome, creata_da=request.user)
+            s = Simulazione.objects.create(nome=nome, creata_da=request.user, ritocchi=ritocchi)
             MossaSimulazione.objects.bulk_create([MossaSimulazione(simulazione=s, utente=u, negozio_a=n, ruolo_a=r,
                                                                    data_effettiva=d) for u, n, r, d in mosse])
         return Response(_simulazione(s), status=201)
@@ -155,10 +180,12 @@ class SimulazioneView(APIView):
     def put(self, request, pk):
         s = get_object_or_404(Simulazione, pk=pk, creata_da=request.user)
         mosse, errore = _mosse_valide(request.data.get('mosse'))
-        if errore:
-            return Response({'detail': errore}, status=400)
+        ritocchi, errore_r = _ritocchi_validi(request.data.get('ritocchi'))
+        if errore or errore_r:
+            return Response({'detail': errore or errore_r}, status=400)
         with transaction.atomic():
             s.nome = (request.data.get('nome') or s.nome).strip()[:120]
+            s.ritocchi = ritocchi
             s.save()
             s.mosse.all().delete()
             MossaSimulazione.objects.bulk_create([MossaSimulazione(simulazione=s, utente=u, negozio_a=n, ruolo_a=r,

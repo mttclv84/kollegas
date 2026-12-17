@@ -92,6 +92,31 @@ class MatrixTest(TestCase):
         self.assertEqual(len(self.c(self.area).get('/api/matrix/simulazioni/').json()), 1)
         self.assertEqual(len(self.c(self.admin).get('/api/matrix/simulazioni/').json()), 0)  # solo le proprie
 
+    def test_simulazione_con_ritocchi(self):
+        r = self.c(self.area).post('/api/matrix/simulazioni/', {'nome': 'Numeri', 'mosse': [],
+                                   'ritocchi': {str(self.a.id): {'TM': 2, 'DM': -1, 'SM': 0}}}, format='json')
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.json()['ritocchi'], {str(self.a.id): {'TM': 2, 'DM': -1}})
+        sid = r.json()['id']
+        r = self.c(self.area).put(f'/api/matrix/simulazioni/{sid}/', {'nome': 'Numeri', 'mosse': [], 'ritocchi': {}}, format='json')
+        self.assertEqual(r.json()['ritocchi'], {})
+        for sbagliati in ({'999999': {'TM': 1}}, {str(self.a.id): {'XX': 1}}, {str(self.a.id): {'TM': 'a'}}, [1]):
+            r = self.c(self.area).post('/api/matrix/simulazioni/', {'nome': 'X', 'ritocchi': sbagliati}, format='json')
+            self.assertEqual(r.status_code, 400, sbagliati)
+
+    def test_in_attesa_di_destinazione(self):
+        from gwu.models import PercorsoGWU
+        gwu = Role.objects.create(nome='GWU RA-TM')
+        u = User.objects.create_user(email='g@x.it', password='x', cognome='Bianchi', nome='Gio', store=self.a, ruolo=gwu)
+        oggi = datetime.date.today()
+        base = dict(provenienza='INT', data_start=oggi - datetime.timedelta(days=60),
+                    data_nomina=oggi + datetime.timedelta(days=60), store_partenza=self.a)
+        PercorsoGWU.objects.create(utente=u, cognome='Bianchi', nome='Gio', **base)
+        PercorsoGWU.objects.create(utente=self.p, cognome='Rossi', nome='Anna', store_destinazione=self.b, **base)  # ha già la destinazione
+        PercorsoGWU.objects.create(cognome='Senza', nome='Profilo', **base)  # nessun profilo Kollegas
+        dati = self.c(self.area).get('/api/matrix/dati/').json()
+        self.assertEqual([(x['utente'], x['ruolo_target']) for x in dati['in_attesa']], [(u.id, 'TM')])
+
     def test_compleanno_senza_anno(self):
         r = self.c(self.area).patch(f'/api/matrix/compleanno/{self.p.id}/', {'giorno': 29, 'mese': 2}, format='json')
         self.assertEqual(r.json(), {'giorno': 29, 'mese': 2})
