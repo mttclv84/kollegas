@@ -418,6 +418,32 @@ class DisattivatIListView(generics.ListAPIView):
         return qs.none()
 
 
+class CercaDisattivatiView(APIView):
+    """GET /users/cerca-disattivati/?q=… (17/12/2026): nella ricerca di Gestione account compaiono
+    anche i disattivati che corrispondono al testo, senza entrare nell'elenco degli attivi."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        q = (request.query_params.get('q') or '').strip()
+        if len(q) < 2:
+            return Response([])
+        qs = User.objects.filter(is_active=False, profilo_ra=False).select_related('store', 'ruolo')
+        if user.livello_accesso in ('admin', 'admin_ehs', 'ho'):
+            pass
+        elif opera_per_negozio(user) and negozio_attivo_id(user):
+            qs = qs.filter(store_id=negozio_attivo_id(user))
+        else:
+            return Response([])
+        for parola in q.split():
+            qs = qs.filter(Q(cognome__icontains=parola) | Q(nome__icontains=parola) | Q(email__icontains=parola))
+        return Response([
+            {'id': u.id, 'cognome': u.cognome, 'nome': u.nome,
+             'store_nome': u.store.nome if u.store_id else '', 'ruolo_nome': u.ruolo.nome if u.ruolo_id else ''}
+            for u in qs.order_by('cognome', 'nome')[:10]
+        ])
+
+
 class RoleListCreateView(generics.ListCreateAPIView):
     serializer_class = RoleSerializer
     queryset = Role.objects.all()
@@ -1043,9 +1069,10 @@ class UserDocListCreateView(APIView):
     def get(self, request, user_id):
         if not self._can_access(request, user_id):
             return Response({'detail': 'Non autorizzato.'}, status=403)
-        docs = UserDocument.objects.filter(user_id=user_id)
+        docs = UserDocument.objects.filter(user_id=user_id).select_related('uploaded_by')
         return Response([
-            {'id': d.id, 'nome_file': d.nome_file, 'created_at': d.created_at}
+            {'id': d.id, 'nome_file': d.nome_file, 'created_at': d.created_at,
+             'caricato_da': d.uploaded_by.email if d.uploaded_by_id else ''}
             for d in docs
         ])
 
@@ -1065,7 +1092,8 @@ class UserDocListCreateView(APIView):
             file=uploaded,
             uploaded_by=u,
         )
-        return Response({'id': doc.id, 'nome_file': doc.nome_file, 'created_at': doc.created_at}, status=201)
+        return Response({'id': doc.id, 'nome_file': doc.nome_file, 'created_at': doc.created_at,
+                         'caricato_da': u.email}, status=201)
 
 
 class UserDocDetailView(APIView):
@@ -1105,11 +1133,14 @@ class UserDocDetailView(APIView):
 
     def delete(self, request, pk):
         u = request.user
-        if u.livello_accesso in ('admin', 'ho'):
+        if u.livello_accesso == 'admin':
             return Response({'detail': 'Non autorizzato a eliminare.'}, status=403)
         doc = self._get_doc(pk)
         if not doc:
             return Response({'detail': 'Non trovato.'}, status=404)
+        # HO (17/12/2026): carica documenti ed elimina solo quelli caricati da sé.
+        if u.livello_accesso == 'ho' and doc.uploaded_by_id != u.id:
+            return Response({'detail': 'Puoi eliminare solo i documenti caricati da te.'}, status=403)
         if not self._can_access(request, doc):
             return Response({'detail': 'Non autorizzato.'}, status=403)
         doc.file.delete(save=False)

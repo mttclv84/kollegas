@@ -3,7 +3,7 @@ from django.urls import path
 from . import retail_assistant, variazioni
 from .audit import AdozioneView, RegistraDownloadView
 from .views import (
-    MeView, UserListCreateView, UserDetailView, DisattivatIListView,
+    MeView, UserListCreateView, UserDetailView, DisattivatIListView, CercaDisattivatiView,
     RoleListCreateView, RoleDetailView, PercorsoCrescitaListCreateView, PercorsoCrescitaDeleteView,
     DevelopmentSearchView, UserDevelopmentDetailView, AuditLogListView,
     UserDocListCreateView, UserDocDetailView,
@@ -23,6 +23,7 @@ urlpatterns = [
     path('retail-assistant/<int:pk>/', retail_assistant.RetailAssistantDetailView.as_view()),
     path('retail-assistant/<int:pk>/trasferisci/', retail_assistant.TrasferisciRetailAssistantView.as_view()),
     path('users/disattivati/', DisattivatIListView.as_view(), name='user-disattivati'),
+    path('users/cerca-disattivati/', CercaDisattivatiView.as_view(), name='user-cerca-disattivati'),
     path('users/search/', DevelopmentSearchView.as_view(), name='user-search'),
     path('users/audit/', AuditLogListView.as_view(), name='audit-log'),
     path('users/audit/adozione/', AdozioneView.as_view(), name='audit-adozione'),
