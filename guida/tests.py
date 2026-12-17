@@ -36,7 +36,7 @@ class GuidaTest(TestCase):
         self.assertTrue(all(x['immagine_percorso'] for x in store[:9]))
         forn = self._client('fornitore').get('/api/guida/').json()
         self.assertEqual((len(forn), forn[2]['titolo']), (11, 'Rispondere a una richiesta'))
-        self.assertEqual(sum(1 for x in forn if x['immagine_percorso']), 9)
+        self.assertEqual(sum(1 for x in forn if x['immagine_percorso']), 10)  # 10 dal 17/12/2026: immagine dei Simboli
         ehs = self._client('admin_ehs')
         self.assertEqual(len(ehs.get('/api/guida/').json()), 11)  # di default la guida fornitore
         self.assertEqual(len(ehs.get('/api/guida/', {'profilo': 'store'}).json()), 15)
