@@ -814,6 +814,9 @@ def chiudi_aula(sessione, presenze, files=None, utente_fornitore=None, assenze_m
                               assenze_motivo.get(partecipante.id, ''), now)
 
         presenti = sessione.partecipanti.filter(presente=True).count()
+        # Dati per gli attestati (17/12/2026): agli assenti l'attestato non serve, si cancellano subito.
+        from .dati_attestato import cancella_assenti
+        cancella_assenti(sessione)
         _log(sessione, 'CONFERMATA', 'COMPLETATA', utente_fornitore,
              f'Chiusura aula: {presenti} presenti su {sessione.partecipanti.count()}')
     return sessione
@@ -970,6 +973,10 @@ def segna_sezione_completa(sessione, utente, tipo):
             sessione.attestati_caricati_il, sessione.attestati_caricati_da = now, utente
             campi = ['attestati_caricati_il', 'attestati_caricati_da', 'aggiornata_il']
         sessione.save(update_fields=campi)
+        if tipo == 'attestati':
+            # Attestati caricati: i dati anagrafici non servono più, si cancellano per tutti.
+            from .dati_attestato import cancella_sessione
+            cancella_sessione(sessione)
         _log(sessione, sessione.stato, sessione.stato, utente, f'{tipo.capitalize()}: caricamento completato')
         invia_email_documenti(sessione, tipo)
     return sessione
@@ -1186,6 +1193,8 @@ def esegui_automatismi_giornalieri():
         return None
     # Niente popup di scadenza: le scadenze restano visibili nel pannello Scadenze e nel Completamento.
     avvisate, annullate = controlla_minimo_partecipanti()
+    from .dati_attestato import pulizia_scaduti
+    pulizia_scaduti()
     logger.info('Automatismi EHS giornalieri: %s aule sotto il minimo avvisate, %s annullate',
                 avvisate, annullate)
     return avvisate

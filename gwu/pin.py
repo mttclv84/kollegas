@@ -83,6 +83,8 @@ ESENTI_PIN_EHS = (
     (re.compile(r'^/api/ehs/richieste-inserimento/$'), ('GET',)),
     (re.compile(r'^/api/ehs/archivio-documenti/$'), ('GET',)),
     (re.compile(r'^/api/ehs/verifica-partecipante/$'), None),
+    # Dati attestato da Gestione Partecipanti (17/12/2026): qui non si leggono mai i valori.
+    (re.compile(r'^/api/ehs/dati-attestato/$'), None),
     (re.compile(r'^/api/ehs/mansioni/$'), None),
     (re.compile(r'^/api/ehs/persone/\d+/mansioni/$'), None),
     (re.compile(r'^/api/ehs/corsi/(\d+/)?$'), None),

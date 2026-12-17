@@ -177,6 +177,8 @@ EHS_EMAIL_ATTESTATI = os.getenv('EHS_EMAIL_ATTESTATI', 'vspampinato@primark.it')
 # Interruttore generale delle email EHS (notifiche e invio documenti): per ora
 # bloccate. Per attivarle impostare EHS_EMAIL_ATTIVE=True (oltre all'SMTP).
 EHS_EMAIL_ATTIVE = os.getenv('EHS_EMAIL_ATTIVE', 'False') == 'True'
+# Chiave Fernet per i dati degli attestati EHS (ehs/dati_attestato.py). Se manca si ricava dalla SECRET_KEY.
+EHS_DATI_CHIAVE = os.getenv('EHS_DATI_CHIAVE', '')
 
 
 # ── Header di sicurezza ──

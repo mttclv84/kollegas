@@ -71,6 +71,55 @@ class EHSFlussiTest(TestCase):
         sessione.refresh_from_db()
         return sessione
 
+    # --- dati per gli attestati (17/12/2026): obbligatori, cifrati, solo il fornitore, poi cancellati ---
+    DATI = {'codice_fiscale': 'rssmra80a01h501u', 'data_nascita': '1980-01-01', 'luogo_nascita': 'Roma'}
+
+    def _iscrivi_con_dati(self, sessione, dati):
+        return self._client(self.store_user).post('/api/iscrizioni/', {
+            'evento': sessione.calendario_evento_id, 'user': self.collaboratore.id, 'stato': 'iscritto',
+            'dati_attestato': dati}, format='json')
+
+    def test_dati_attestato_obbligatori_e_solo_fornitore(self):
+        from .models import EHSDatiAttestato
+        sessione = self._conferma(self._crea(), giorni=10)
+        r = self._iscrivi_con_dati(sessione, {})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json()['code'], 'dati_attestato')
+        self.assertEqual(self._iscrivi_con_dati(sessione, {**self.DATI, 'codice_fiscale': 'RSSMRA80A01H501X'}).status_code, 400)
+        self.assertEqual(self._iscrivi_con_dati(sessione, self.DATI).status_code, 201)
+        # nel database sono cifrati
+        self.assertNotIn('RSSMRA', EHSDatiAttestato.objects.get().dati)
+        url = f'/api/ehs/sessioni/{sessione.id}/dati-attestato/'
+        self.assertEqual(self._client(self.store_user).get(url).status_code, 403)
+        self.assertEqual(self._client(self.admin_ehs).get(url).status_code, 403)
+        d = self._client(self.f_rete).get(url).json()
+        self.assertEqual(d['partecipanti'][0]['dati']['codice_fiscale'], 'RSSMRA80A01H501U')
+        # lo store sa solo che ci sono, senza i valori
+        stato = self._client(self.store_user).get('/api/ehs/dati-attestato/', {'evento': sessione.calendario_evento_id}).json()
+        self.assertEqual(stato, {'con_dati': [self.collaboratore.id]})
+
+    def test_dati_attestato_cancellati_assenti_attestati_e_45_giorni(self):
+        from .dati_attestato import pulizia_scaduti, salva
+        from .models import EHSDatiAttestato
+        sessione = self._conferma(self._crea(), giorni=10)
+        self._iscrivi_con_dati(sessione, self.DATI)
+        sessione = self._a_oggi(sessione)
+        services.chiudi_aula(sessione, {}, None, self.f_rete)  # assente
+        self.assertFalse(EHSDatiAttestato.objects.exists())
+        # presente: restano fino agli attestati completati
+        p = EHSPartecipante.objects.get(sessione=sessione)
+        EHSPartecipante.objects.filter(pk=p.pk).update(presente=True)
+        p.refresh_from_db()
+        salva(p, {'codice_fiscale': 'RSSMRA80A01H501U', 'data_nascita': '1980-01-01', 'luogo_nascita': 'Roma'}, None)
+        services.carica_documenti(sessione, self.f_rete, 'attestati',
+                                  [SimpleUploadedFile('a.pdf', b'%PDF-1.4', content_type='application/pdf')])
+        services.segna_sezione_completa(sessione, self.f_rete, 'attestati')
+        self.assertFalse(EHSDatiAttestato.objects.exists())
+        # rete di sicurezza: oltre 45 giorni dalla chiusura
+        salva(p, {'codice_fiscale': 'RSSMRA80A01H501U', 'data_nascita': '1980-01-01', 'luogo_nascita': 'Roma'}, None)
+        EHSSessione.objects.filter(pk=sessione.pk).update(data_chiusura=timezone.now() - timedelta(days=46))
+        self.assertEqual(pulizia_scaduti(), 1)
+
     def test_area_vede_calendario_e_sessioni_senza_azioni(self):
         from rest_framework_simplejwt.tokens import RefreshToken
         sessione = self._conferma(self._crea())
@@ -613,7 +662,7 @@ class EHSFlussiTest(TestCase):
         services.chiudi_aula(sessione, {}, None, self.admin_ehs)
         evento = sessione.calendario_evento
         # aula chiusa da oltre 7 giorni: lo store non aggiunge, l'Admin EHS sì
-        corpo = {'evento': evento.id, 'user': self.collaboratore.id, 'stato': 'iscritto'}
+        corpo = {'evento': evento.id, 'user': self.collaboratore.id, 'stato': 'iscritto', 'dati_attestato': {'codice_fiscale': 'RSSMRA80A01H501U', 'data_nascita': '1980-01-01', 'luogo_nascita': 'Roma'}}
         self.assertEqual(self._client(self.store_user).post('/api/iscrizioni/', corpo, format='json').status_code, 403)
         r = self._client(self.admin_ehs).post('/api/iscrizioni/', corpo, format='json')
         self.assertEqual(r.status_code, 201, r.content)
@@ -916,8 +965,8 @@ class EHSRegoleAuleTest(TestCase):
         sessione = self._conferma(self._crea(), giorni=10)
         f = EHSFormazione.objects.create(utente=self.collaboratore, corso=self.corso, fonte='manuale',
                                          data=timezone.now().date())  # valida per altri 365 giorni
-        dati = {'evento': sessione.calendario_evento_id, 'user': self.collaboratore.id, 'stato': 'iscritto'}
-        r = self._client(self.store_user).post('/api/iscrizioni/', dati)
+        dati = {'evento': sessione.calendario_evento_id, 'user': self.collaboratore.id, 'stato': 'iscritto', 'dati_attestato': {'codice_fiscale': 'RSSMRA80A01H501U', 'data_nascita': '1980-01-01', 'luogo_nascita': 'Roma'}}
+        r = self._client(self.store_user).post('/api/iscrizioni/', dati, format='json')
         self.assertEqual(r.status_code, 400)
         self.assertIn('120 giorni', r.json()['detail'])
         v = self._client(self.store_user).get('/api/ehs/verifica-partecipante/', {
@@ -925,7 +974,7 @@ class EHSRegoleAuleTest(TestCase):
         self.assertTrue(v['bloccato'])
         f.data = timezone.now().date() - timedelta(days=300)  # scade tra 65 giorni
         f.save()
-        self.assertEqual(self._client(self.store_user).post('/api/iscrizioni/', dati).status_code, 201)
+        self.assertEqual(self._client(self.store_user).post('/api/iscrizioni/', dati, format='json').status_code, 201)
 
     def test_richieste_cancellazione_ehs_all_admin_ehs(self):
         from participants.models import RichiestaCancellazione

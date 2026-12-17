@@ -532,3 +532,20 @@ class EHSRichiestaInserimento(models.Model):
 
     def __str__(self):
         return f'{self.utente} — {self.corso} ({self.data}) [{self.stato}]'
+
+
+class EHSDatiAttestato(models.Model):
+    """Dati anagrafici per l'attestato (17/12/2026): codice fiscale, data e luogo di nascita.
+
+    Si chiedono all'iscrizione, li legge SOLO il fornitore dell'aula e sono salvati cifrati
+    (anche in una copia del database restano illeggibili). Si cancellano: per gli assenti alla
+    chiusura dell'aula; per tutti quando il fornitore completa la sezione Attestati, o comunque
+    45 giorni dopo la chiusura; insieme all'iscrizione se la persona viene tolta o l'aula annullata."""
+    partecipante = models.OneToOneField(EHSPartecipante, on_delete=models.CASCADE, related_name='dati_attestato')
+    dati = models.TextField()  # JSON cifrato (Fernet)
+    inserito_da = models.ForeignKey('users.User', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    inserito_il = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Dati per attestato (cifrati)'
+        verbose_name_plural = 'Dati per attestati (cifrati)'

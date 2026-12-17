@@ -1354,3 +1354,61 @@ class EHSStoricoRichiesteView(APIView):
         minimo = timezone.make_aware(timezone.datetime(2000, 1, 1))
         righe.sort(key=lambda x: x['deciso_il'] or minimo, reverse=True)
         return Response(righe)
+
+
+# --- Dati per gli attestati (17/12/2026) ---------------------------------------------
+
+class EHSDatiAttestatoSessioneView(BaseEHSSessioneActionView):
+    """GET /ehs/sessioni/<id>/dati-attestato/ — SOLO il fornitore dell'aula legge i dati in chiaro.
+    Ogni lettura resta nell'Audit Log (senza i dati)."""
+
+    def get(self, request, pk):
+        from users.audit import log_download
+        from .dati_attestato import decifra
+        sessione = self.get_sessione_visibile(request, pk)
+        if request.user.livello_accesso != 'fornitore' or sessione.fornitore_id != request.user.id:
+            return Response({'detail': "I dati per gli attestati li vede solo il fornitore dell'aula."}, status=403)
+        righe = []
+        for p in sessione.partecipanti.select_related('utente', 'dati_attestato').order_by('utente__cognome', 'utente__nome'):
+            dati = getattr(p, 'dati_attestato', None)
+            righe.append({'partecipante': p.id, 'cognome': p.utente.cognome, 'nome': p.utente.nome, 'presente': p.presente,
+                          'dati': decifra(dati.dati) if dati else None})
+        log_download(request.user, 'Dati attestati EHS', f'Aula {sessione.id} — {sessione.corso.nome}', target_id=sessione.id)
+        return Response({'stato': sessione.stato, 'partecipanti': righe,
+                         'cancellati': sessione.stato == 'COMPLETATA' and bool(sessione.attestati_caricati_il)})
+
+
+class EHSDatiAttestatoView(APIView):
+    """GET /ehs/dati-attestato/?evento=<id> — chi ha già i dati (solo sì/no, mai i valori).
+    PUT /ehs/dati-attestato/ {evento, utente, dati_attestato} — completa i dati di un iscritto
+    (chi può iscriverlo: il suo negozio, Admin, Admin EHS). Non si possono rileggere."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        evento = get_object_or_404(Evento, pk=request.query_params.get('evento'), is_ehs=True)
+        from .models import EHSDatiAttestato
+        con_dati = EHSDatiAttestato.objects.filter(partecipante__sessione__calendario_evento=evento) \
+            .values_list('partecipante__utente_id', flat=True)
+        return Response({'con_dati': list(con_dati)})
+
+    def put(self, request):
+        from .dati_attestato import partecipante_di, salva, valida
+        u = request.user
+        if getattr(u, 'visualizzato_da', None) or u.sola_lettura:
+            return Response({'detail': 'Sola lettura.'}, status=403)
+        evento = get_object_or_404(Evento, pk=request.data.get('evento'), is_ehs=True)
+        persona = get_object_or_404(User, pk=request.data.get('utente'))
+        if u.livello_accesso not in ('admin', 'admin_ehs') and not (
+                opera_per_negozio(u) and persona.store_id == negozio_attivo_id(u)):
+            return Response({'detail': 'Puoi completare solo i dati delle persone del tuo negozio.'}, status=403)
+        partecipante = partecipante_di(evento, persona)
+        if not partecipante:
+            return Response({'detail': 'La persona non è iscritta a questa aula.'}, status=404)
+        sessione = partecipante.sessione
+        if sessione.attestati_caricati_il or (sessione.stato == 'COMPLETATA' and not partecipante.presente):
+            return Response({'detail': "Gli attestati di quest'aula sono già chiusi: i dati non servono più."}, status=400)
+        dati, errore = valida(request.data.get('dati_attestato'))
+        if errore:
+            return Response({'detail': errore}, status=400)
+        salva(partecipante, dati, u)
+        return Response({'ok': True})

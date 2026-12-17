@@ -149,7 +149,17 @@ class IscrizioneListCreateView(generics.ListCreateAPIView):
                 verifica_iscrizione(evento, target_user, operatore=user)
             except TransizioneNonValida as e:
                 raise ValidationError({'detail': str(e)})
+            # Dati per l'attestato (17/12/2026): obbligatori per iscrivere, li vedrà solo il fornitore.
+            from ehs.dati_attestato import valida
+            dati_attestato, errore = valida(self.request.data.get('dati_attestato'))
+            if errore:
+                raise ValidationError({'detail': errore, 'code': 'dati_attestato'})
         iscrizione = serializer.save()
+        if evento.is_ehs:
+            from ehs.dati_attestato import partecipante_di, salva
+            partecipante = partecipante_di(evento, target_user)
+            if partecipante:
+                salva(partecipante, dati_attestato, user)
         # Edizione su più giornate: l'iscrizione vale per tutte le giornate.
         if evento.edizione_id:
             from events.models import Evento
