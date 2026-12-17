@@ -51,3 +51,59 @@ class DocumentiHOTest(TestCase):
         self.assertEqual(c2.delete(f'/api/docs/{doc.id}/').status_code, 403)
         c1 = APIClient(); c1.force_authenticate(self.ho)
         self.assertEqual(c1.delete(f'/api/docs/{doc.id}/').status_code, 204)
+
+
+class DocumentiNegozio24OreTest(TestCase):
+    """17/12/2026: il negozio elimina un documento solo entro 24 ore; l'Admin sempre."""
+    def setUp(self):
+        from stores.models import Store
+        self.negozio = Store.objects.create(nome='Arese 270', comune='Arese', provincia='MI', email_store='s@s.it')
+        self.store = User.objects.create_user(email='st@x.it', password='x', cognome='S', nome='T', livello_accesso='store', store=self.negozio)
+        self.admin = User.objects.create_user(email='ad@x.it', password='x', cognome='A', nome='D', livello_accesso='admin')
+        self.p = User.objects.create_user(email='p@x.it', password='x', cognome='Verdi', nome='Bruno', store=self.negozio)
+
+    def _doc(self):
+        c = APIClient(); c.force_authenticate(self.store)
+        f = SimpleUploadedFile('doc.pdf', b'%PDF-1.4 prova', content_type='application/pdf')
+        c.post(f'/api/users/{self.p.id}/docs/', {'file': f, 'nome_file': 'doc.pdf'}, format='multipart')
+        return UserDocument.objects.latest('id')
+
+    def test_entro_e_oltre_24_ore(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        c = APIClient(); c.force_authenticate(self.store)
+        d = self._doc()
+        self.assertEqual(c.delete(f'/api/docs/{d.id}/').status_code, 204)
+        d = self._doc()
+        UserDocument.objects.filter(pk=d.pk).update(created_at=timezone.now() - timedelta(hours=25))
+        r = c.delete(f'/api/docs/{d.id}/')
+        self.assertEqual(r.status_code, 403)
+        self.assertIn('Admin', r.json()['detail'])
+        a = APIClient(); a.force_authenticate(self.admin)
+        self.assertEqual(a.delete(f'/api/docs/{d.id}/').status_code, 204)
+
+
+class FotoTest(TestCase):
+    def setUp(self):
+        from stores.models import Store
+        self.negozio = Store.objects.create(nome='Arese 270', comune='Arese', provincia='MI', email_store='s@s.it')
+        self.altro = Store.objects.create(nome='Bari 284', comune='Bari', provincia='BA', email_store='b@s.it')
+        self.store = User.objects.create_user(email='st@x.it', password='x', cognome='S', nome='T', livello_accesso='store', store=self.negozio)
+        self.p = User.objects.create_user(email='p@x.it', password='x', cognome='Verdi', nome='Bruno', store=self.negozio)
+        self.q = User.objects.create_user(email='q@x.it', password='x', cognome='Neri', nome='Ada', store=self.altro)
+
+    def _png(self):
+        from io import BytesIO
+        from PIL import Image
+        b = BytesIO(); Image.new('RGB', (900, 600), 'red').save(b, 'PNG')
+        return SimpleUploadedFile('f.png', b.getvalue(), content_type='image/png')
+
+    def test_store_cambia_foto_del_suo_negozio(self):
+        c = APIClient(); c.force_authenticate(self.store)
+        r = c.post(f'/api/users/{self.p.id}/foto/', {'foto': self._png()}, format='multipart')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertTrue(r.json()['foto'].startswith('/media/foto_utenti/'))
+        self.p.refresh_from_db()
+        from PIL import Image
+        self.assertLessEqual(max(Image.open(self.p.foto.open('rb')).size), 400)
+        self.assertEqual(c.post(f'/api/users/{self.q.id}/foto/', {'foto': self._png()}, format='multipart').status_code, 403)

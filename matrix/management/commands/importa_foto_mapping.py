@@ -14,23 +14,7 @@ from django.db import transaction
 from users.models import AuditLog, User
 
 from matrix.foto_excel import leggi_foto, normalizza
-
-
-def riduci(dati, lato=400):
-    """JPEG di al massimo `lato` pixel: le foto del file pesano ~300 KB, nel database ne bastano ~30."""
-    from io import BytesIO
-    from PIL import Image, ImageOps
-    im = ImageOps.exif_transpose(Image.open(BytesIO(dati)))
-    if im.mode in ('RGBA', 'LA', 'P'):
-        im = im.convert('RGBA')
-        fondo = Image.new('RGB', im.size, 'white')
-        fondo.paste(im, mask=im.split()[-1])
-        im = fondo
-    im = im.convert('RGB')
-    im.thumbnail((lato, lato))
-    out = BytesIO()
-    im.save(out, 'JPEG', quality=85, optimize=True)
-    return out.getvalue()
+from users.foto import riduci
 
 
 def chiave(testo):

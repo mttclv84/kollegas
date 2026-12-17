@@ -11,6 +11,8 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
+from datetime import timedelta
+
 from django.utils import timezone
 from .accesso import (
     LIVELLI_NON_VISUALIZZABILI, LIVELLI_SENZA_ACCESSO, token_visualizza_come, genera_password_temporanea, password_comune, password_non_ammessa, revoca_sessioni,
@@ -1096,6 +1098,9 @@ class UserDocListCreateView(APIView):
                          'caricato_da': u.email}, status=201)
 
 
+ORE_ELIMINAZIONE_DOC_NEGOZIO = 24
+
+
 class UserDocDetailView(APIView):
     """DELETE /docs/<pk>/  |  GET /docs/<pk>/ (serve file)"""
     permission_classes = [IsAuthenticated]
@@ -1133,14 +1138,16 @@ class UserDocDetailView(APIView):
 
     def delete(self, request, pk):
         u = request.user
-        if u.livello_accesso == 'admin':
-            return Response({'detail': 'Non autorizzato a eliminare.'}, status=403)
         doc = self._get_doc(pk)
         if not doc:
             return Response({'detail': 'Non trovato.'}, status=404)
-        # HO (17/12/2026): carica documenti ed elimina solo quelli caricati da sé.
+        # 17/12/2026: l'Admin elimina sempre; l'HO solo i documenti caricati da sé; il negozio
+        # solo entro 24 ore dal caricamento, poi deve chiedere all'Admin.
         if u.livello_accesso == 'ho' and doc.uploaded_by_id != u.id:
             return Response({'detail': 'Puoi eliminare solo i documenti caricati da te.'}, status=403)
+        if opera_per_negozio(u) and timezone.now() - doc.created_at > timedelta(hours=ORE_ELIMINAZIONE_DOC_NEGOZIO):
+            return Response({'detail': "Sono passate più di 24 ore dal caricamento: per eliminarlo chiedi all'Admin."},
+                            status=403)
         if not self._can_access(request, doc):
             return Response({'detail': 'Non autorizzato.'}, status=403)
         doc.file.delete(save=False)
