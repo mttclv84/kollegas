@@ -34,6 +34,7 @@ INSTALLED_APPS = [
     'gwu',
     'posta',
     'matrix',
+    'avvisi',
     'django_filters',
 ]
 
