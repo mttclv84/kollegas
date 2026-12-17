@@ -537,7 +537,7 @@ class EHSRichiestaInserimento(models.Model):
 class EHSDatiAttestato(models.Model):
     """Dati anagrafici per l'attestato (17/12/2026): codice fiscale, data e luogo di nascita.
 
-    Si chiedono all'iscrizione, li legge SOLO il fornitore dell'aula e sono salvati cifrati
+    Si chiedono all'iscrizione, li leggono solo il fornitore dell'aula, l'Admin e l'Admin EHS; sono salvati cifrati
     (anche in una copia del database restano illeggibili). Si cancellano: per gli assenti alla
     chiusura dell'aula; per tutti quando il fornitore completa la sezione Attestati, o comunque
     45 giorni dopo la chiusura; insieme all'iscrizione se la persona viene tolta o l'aula annullata."""

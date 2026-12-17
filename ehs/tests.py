@@ -91,7 +91,10 @@ class EHSFlussiTest(TestCase):
         self.assertNotIn('RSSMRA', EHSDatiAttestato.objects.get().dati)
         url = f'/api/ehs/sessioni/{sessione.id}/dati-attestato/'
         self.assertEqual(self._client(self.store_user).get(url).status_code, 403)
-        self.assertEqual(self._client(self.admin_ehs).get(url).status_code, 403)
+        # Admin EHS sì (17/12/2026), un altro fornitore no
+        self.assertEqual(self._client(self.admin_ehs).get(url).json()['partecipanti'][0]['dati']['luogo_nascita'], 'Roma')
+        altro = User.objects.create_user(email='altro@forn.it', password='x', cognome='Al', nome='Tro', livello_accesso='fornitore')
+        self.assertEqual(self._client(altro).get(url).status_code, 404)
         d = self._client(self.f_rete).get(url).json()
         self.assertEqual(d['partecipanti'][0]['dati']['codice_fiscale'], 'RSSMRA80A01H501U')
         # lo store sa solo che ci sono, senza i valori

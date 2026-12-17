@@ -1359,15 +1359,18 @@ class EHSStoricoRichiesteView(APIView):
 # --- Dati per gli attestati (17/12/2026) ---------------------------------------------
 
 class EHSDatiAttestatoSessioneView(BaseEHSSessioneActionView):
-    """GET /ehs/sessioni/<id>/dati-attestato/ — SOLO il fornitore dell'aula legge i dati in chiaro.
-    Ogni lettura resta nell'Audit Log (senza i dati)."""
+    """GET /ehs/sessioni/<id>/dati-attestato/ — leggono i dati in chiaro solo il fornitore dell'aula,
+    l'Admin e l'Admin EHS (17/12/2026). Ogni lettura resta nell'Audit Log (senza i dati)."""
 
     def get(self, request, pk):
         from users.audit import log_download
         from .dati_attestato import decifra
         sessione = self.get_sessione_visibile(request, pk)
-        if request.user.livello_accesso != 'fornitore' or sessione.fornitore_id != request.user.id:
-            return Response({'detail': "I dati per gli attestati li vede solo il fornitore dell'aula."}, status=403)
+        u = request.user
+        fornitore = u.livello_accesso == 'fornitore' and sessione.fornitore_id == u.id
+        if not (fornitore or u.livello_accesso in ('admin', 'admin_ehs')):
+            return Response({'detail': "I dati per gli attestati li vedono solo il fornitore dell'aula, l'Admin e l'Admin EHS."},
+                            status=403)
         righe = []
         for p in sessione.partecipanti.select_related('utente', 'dati_attestato').order_by('utente__cognome', 'utente__nome'):
             dati = getattr(p, 'dati_attestato', None)
