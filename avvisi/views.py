@@ -37,8 +37,16 @@ class AvvisiView(APIView):
         lista = avvisi_di(request.user)[:30]
         visti = set(AvvisoVisto.objects.filter(utente=request.user, avviso__in=lista).values_list('avviso_id', flat=True))
         righe = [_riga(a, visti) for a in lista]
+        admin = request.user.livello_accesso == 'admin' and not getattr(request.user, 'visualizzato_da', None)
+        inviati = []
+        if admin:  # gli avvisi personali mandati ad altri: l'Admin li vede (e li può togliere) qui
+            qs = (Avviso.objects.filter(attivo=True, utente__isnull=False).exclude(utente=request.user)
+                  .select_related('utente').order_by('-creato_il')[:20])
+            letti = set(AvvisoVisto.objects.filter(avviso__in=qs).values_list('avviso_id', flat=True))
+            inviati = [{**_riga(a, set()), 'destinatario': f'{a.utente.cognome} {a.utente.nome}',
+                        'letto': a.id in letti} for a in qs]
         return Response({'da_vedere': sum(1 for r in righe if not r['visto']), 'avvisi': righe,
-                         'puo_creare': request.user.livello_accesso == 'admin' and not getattr(request.user, 'visualizzato_da', None)})
+                         'puo_creare': admin, 'inviati': inviati})
 
     def post(self, request):
         if request.user.livello_accesso != 'admin' or getattr(request.user, 'visualizzato_da', None):
@@ -47,8 +55,14 @@ class AvvisiView(APIView):
         if not titolo:
             return Response({'detail': 'Il titolo è obbligatorio.'}, status=400)
         livelli = [l for l in (request.data.get('livelli') or []) if l in dict(User.LIVELLO_CHOICES)]
+        utente = None
+        if request.data.get('utente'):
+            utente = User.objects.filter(pk=request.data.get('utente'), is_active=True).first()
+            if not utente:
+                return Response({'detail': 'Persona non trovata o non attiva.'}, status=400)
+            livelli = []
         a = crea_avviso(titolo, (request.data.get('testo') or '').strip(), (request.data.get('link') or '').strip(),
-                        livelli=livelli, importante=bool(request.data.get('importante')), autore=request.user,
+                        utente=utente, livelli=livelli, importante=bool(request.data.get('importante')), autore=request.user,
                         scade_il=request.data.get('scade_il') or None)
         return Response(_riga(a, set()), status=201)
 
@@ -75,3 +89,20 @@ class AvvisoView(APIView):
         a.attivo = False
         a.save(update_fields=['attivo'])
         return Response(status=204)
+
+
+class AvvisiPersoneView(APIView):
+    """GET /avvisi/persone/?q= — l'Admin cerca a chi mandare un avviso personale (persone attive, max 10)."""
+
+    def get(self, request):
+        if request.user.livello_accesso != 'admin' or getattr(request.user, 'visualizzato_da', None):
+            return Response({'detail': "Solo l'Admin."}, status=403)
+        q = (request.query_params.get('q') or '').strip()
+        if len(q) < 2:
+            return Response([])
+        qs = User.objects.filter(is_active=True)
+        for parola in q.split():
+            qs = qs.filter(Q(cognome__icontains=parola) | Q(nome__icontains=parola) | Q(email__icontains=parola))
+        qs = qs.select_related('store').order_by('cognome', 'nome')[:10]
+        return Response([{'id': u.id, 'nome': f'{u.cognome} {u.nome}', 'email': u.email,
+                          'negozio': u.store.nome if u.store_id else ''} for u in qs])

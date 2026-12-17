@@ -29,3 +29,17 @@ class CampanellaTest(TestCase):
         self.assertEqual(self.c(self.base).get('/api/avvisi/').json()['da_vedere'], 1)
         self.assertEqual(self.c(self.ho).get('/api/avvisi/').json()['da_vedere'], 0)
         self.assertEqual(self.c(self.ho).post('/api/avvisi/', {'titolo': 'x'}, format='json').status_code, 403)
+
+
+    def test_avviso_a_una_persona(self):
+        r = self.c(self.admin).get('/api/avvisi/persone/', {'q': 'b a'})
+        self.assertEqual([x['id'] for x in r.data], [self.base.id])
+        self.assertEqual(self.c(self.ho).get('/api/avvisi/persone/', {'q': 'b'}).status_code, 403)
+        r = self.c(self.admin).post('/api/avvisi/', {'titolo': 'Per Base', 'utente': self.base.id, 'livelli': ['ho']}, format='json')
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(self.c(self.base).get('/api/avvisi/').json()['da_vedere'], 1)
+        self.assertEqual(self.c(self.ho).get('/api/avvisi/').json()['da_vedere'], 0)
+        inviati = self.c(self.admin).get('/api/avvisi/').json()['inviati']
+        self.assertEqual([(i['titolo'], i['letto']) for i in inviati], [('Per Base', False)])
+        self.c(self.base).post('/api/avvisi/visti/')
+        self.assertTrue(self.c(self.admin).get('/api/avvisi/').json()['inviati'][0]['letto'])
