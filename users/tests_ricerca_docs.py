@@ -107,3 +107,28 @@ class FotoTest(TestCase):
         from PIL import Image
         self.assertLessEqual(max(Image.open(self.p.foto.open('rb')).size), 400)
         self.assertEqual(c.post(f'/api/users/{self.q.id}/foto/', {'foto': self._png()}, format='multipart').status_code, 403)
+
+
+class ChiediEliminazioneTest(DocumentiNegozio24OreTest):
+    """Dopo 24 ore il negozio chiede all'Admin; l'Admin approva o rifiuta; avvisi in campanella."""
+    def test_entro_e_oltre_24_ore(self):
+        pass  # già coperto dalla classe madre
+
+    def test_richiesta_e_approvazione(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from avvisi.models import Avviso
+        d = self._doc()
+        UserDocument.objects.filter(pk=d.pk).update(created_at=timezone.now() - timedelta(hours=30))
+        s = APIClient(); s.force_authenticate(self.store)
+        self.assertEqual(s.post(f'/api/docs/{d.id}/chiedi-eliminazione/', {'motivo': ''}, format='json').status_code, 400)
+        r = s.post(f'/api/docs/{d.id}/chiedi-eliminazione/', {'motivo': 'Caricato per errore'}, format='json')
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(s.post(f'/api/docs/{d.id}/chiedi-eliminazione/', {'motivo': 'x'}, format='json').status_code, 400)
+        self.assertTrue(s.get(f'/api/users/{self.p.id}/docs/').json()[0]['eliminazione_richiesta'])
+        self.assertTrue(Avviso.objects.filter(livelli=['admin']).exists())
+        a = APIClient(); a.force_authenticate(self.admin)
+        rid = a.get('/api/richieste-eliminazione-documenti/').json()[0]['id']
+        self.assertEqual(a.post(f'/api/richieste-eliminazione-documenti/{rid}/', {'azione': 'approva'}, format='json').status_code, 200)
+        self.assertFalse(UserDocument.objects.filter(pk=d.pk).exists())
+        self.assertTrue(Avviso.objects.filter(utente=self.store).exists())

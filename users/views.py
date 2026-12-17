@@ -17,6 +17,7 @@ from django.utils import timezone
 from .accesso import (
     LIVELLI_NON_VISUALIZZABILI, LIVELLI_SENZA_ACCESSO, token_visualizza_come, genera_password_temporanea, password_comune, password_non_ammessa, revoca_sessioni,
 )
+from .models import RichiestaEliminazioneDocumento
 from .models import (
     Role, PercorsoCrescita, AuditLog, UserDocument, RichiestaCreazioneProfilo, RichiestaEliminazioneProfilo,
     RichiestaResetPassword,
@@ -1072,9 +1073,12 @@ class UserDocListCreateView(APIView):
         if not self._can_access(request, user_id):
             return Response({'detail': 'Non autorizzato.'}, status=403)
         docs = UserDocument.objects.filter(user_id=user_id).select_related('uploaded_by')
+        in_attesa = set(RichiestaEliminazioneDocumento.objects.filter(documento__in=docs, stato='pending')
+                        .values_list('documento_id', flat=True))
         return Response([
             {'id': d.id, 'nome_file': d.nome_file, 'created_at': d.created_at,
-             'caricato_da': d.uploaded_by.email if d.uploaded_by_id else ''}
+             'caricato_da': d.uploaded_by.email if d.uploaded_by_id else '',
+             'eliminazione_richiesta': d.id in in_attesa}
             for d in docs
         ])
 

@@ -2,6 +2,7 @@ from django.urls import path
 
 from . import retail_assistant, variazioni
 from .foto import FotoUtenteView
+from .richieste_documenti import ChiediEliminazioneDocumentoView, RichiesteEliminazioneDocumentiView
 from .audit import AdozioneView, RegistraDownloadView
 from .views import (
     MeView, UserListCreateView, UserDetailView, DisattivatIListView, CercaDisattivatiView,
@@ -26,6 +27,9 @@ urlpatterns = [
     path('users/disattivati/', DisattivatIListView.as_view(), name='user-disattivati'),
     path('users/cerca-disattivati/', CercaDisattivatiView.as_view(), name='user-cerca-disattivati'),
     path('users/<int:pk>/foto/', FotoUtenteView.as_view(), name='user-foto'),
+    path('docs/<int:pk>/chiedi-eliminazione/', ChiediEliminazioneDocumentoView.as_view(), name='doc-chiedi-eliminazione'),
+    path('richieste-eliminazione-documenti/', RichiesteEliminazioneDocumentiView.as_view(), name='richieste-elim-doc'),
+    path('richieste-eliminazione-documenti/<int:pk>/', RichiesteEliminazioneDocumentiView.as_view(), name='richiesta-elim-doc'),
     path('users/search/', DevelopmentSearchView.as_view(), name='user-search'),
     path('users/audit/', AuditLogListView.as_view(), name='audit-log'),
     path('users/audit/adozione/', AdozioneView.as_view(), name='audit-adozione'),

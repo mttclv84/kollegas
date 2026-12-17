@@ -353,3 +353,21 @@ class UserDocument(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+
+class RichiestaEliminazioneDocumento(models.Model):
+    """Il negozio chiede all'Admin di eliminare un documento caricato da più di 24 ore (17/12/2026)."""
+    STATO_CHOICES = [('pending', 'In attesa'), ('approvata', 'Approvata'), ('rifiutata', 'Rifiutata')]
+
+    documento = models.ForeignKey(UserDocument, null=True, blank=True, on_delete=models.SET_NULL, related_name='richieste_eliminazione')
+    snap_documento = models.CharField(max_length=255)
+    snap_persona = models.CharField(max_length=200)
+    richiedente = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name='+')
+    motivo = models.TextField()
+    stato = models.CharField(max_length=10, choices=STATO_CHOICES, default='pending')
+    processed_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    processed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
