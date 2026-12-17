@@ -243,11 +243,11 @@ class AccessiView(APIView):
         if q:
             for parola in q.split():
                 qs = qs.filter(Q(cognome__icontains=parola) | Q(nome__icontains=parola) | Q(email__icontains=parola))
-            qs = qs[:30]
+            qs = qs.order_by('cognome', 'nome')[:30]
         else:
-            qs = qs.filter(accesso_matrix=True)
+            qs = qs.filter(accesso_matrix=True).order_by('cognome', 'nome')
         return Response([{'id': u.id, 'nome': f'{u.cognome} {u.nome}', 'email': u.email,
-                          'livello': u.livello_accesso, 'accesso': u.accesso_matrix} for u in qs.order_by('cognome')])
+                          'livello': u.livello_accesso, 'accesso': u.accesso_matrix} for u in qs])
 
     def post(self, request):
         u = get_object_or_404(User, pk=request.data.get('utente'))

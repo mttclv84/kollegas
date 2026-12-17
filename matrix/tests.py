@@ -40,6 +40,15 @@ class MatrixTest(TestCase):
         r = self.c(self.area).post('/api/matrix/spostamenti/', {'mosse': []}, format='json')
         self.assertEqual(r.status_code, 403)
 
+    def test_ricerca_accessi(self):
+        r = self.c(self.admin).get('/api/matrix/accessi/', {'q': 'ross'})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([x['nome'] for x in r.data], ['Rossi Anna'])
+        r = self.c(self.admin).get('/api/matrix/accessi/', {'q': 'anna ross'})
+        self.assertEqual(len(r.data), 1)
+        r = self.c(self.admin).get('/api/matrix/accessi/')
+        self.assertEqual(r.status_code, 200)
+
     def test_dati(self):
         d = self.c(self.admin).get('/api/matrix/dati/').json()
         arese = next(n for n in d['negozi'] if n['id'] == self.a.id)
