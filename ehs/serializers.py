@@ -10,7 +10,7 @@ from .models import (
     EHSSessioneDocumento, EHSSessioneLog,
 )
 from .services import (
-    cancellazione_consentita, chiusura_consentita, minimo_partecipanti, scadenza_caricamento_documenti,
+    annullamento_aula_consentito, cancellazione_consentita, chiusura_consentita, ultimo_giorno_annullamento, minimo_partecipanti, scadenza_caricamento_documenti,
 )
 
 User = get_user_model()
@@ -243,6 +243,8 @@ class EHSSessioneDetailSerializer(EHSSessioneListSerializer):
     documenti = EHSSessioneDocumentoSerializer(many=True, read_only=True)
     log = EHSSessioneLogSerializer(many=True, read_only=True)
     cancellazione_consentita = serializers.SerializerMethodField()
+    annullamento_consentito = serializers.SerializerMethodField()
+    annullabile_fino = serializers.SerializerMethodField()
     chiusura_consentita = serializers.SerializerMethodField()
 
     class Meta(EHSSessioneListSerializer.Meta):
@@ -251,7 +253,7 @@ class EHSSessioneDetailSerializer(EHSSessioneListSerializer):
             'docente_telefono', 'contatto_negozio_telefono',
             'registro_file', 'link_online', 'motivazione_eccezione',
             'calendario_evento', 'chiusa_da', 'note',
-            'partecipanti', 'documenti', 'log', 'cancellazione_consentita', 'chiusura_consentita',
+            'partecipanti', 'documenti', 'log', 'cancellazione_consentita', 'annullamento_consentito', 'annullabile_fino', 'chiusura_consentita',
         ]
 
     def get_creata_da_profilo(self, obj):
@@ -263,6 +265,13 @@ class EHSSessioneDetailSerializer(EHSSessioneListSerializer):
         if not request:
             return True
         return cancellazione_consentita(obj, request.user)
+
+    def get_annullamento_consentito(self, obj):
+        request = self.context.get('request')
+        return annullamento_aula_consentito(obj, request.user) if request else True
+
+    def get_annullabile_fino(self, obj):
+        return ultimo_giorno_annullamento(obj) if obj.stato == 'CONFERMATA' else None
 
     def get_chiusura_consentita(self, obj):
         """'Aula completata' disponibile per l'utente corrente: giorno dell'aula e

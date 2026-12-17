@@ -22,6 +22,9 @@ RUOLI_APPROVAZIONE_ECCEZIONI = ('admin', 'admin_ehs')
 # Store e fornitore possono cancellare iscritti o l'intera formazione confermata solo
 # fino a questo numero di giorni prima della data; dopo resta possibile solo all'Admin.
 GIORNI_LIMITE_CANCELLAZIONE = 3
+# Annullare un'aula confermata (17/12/2026, richiesta dei fornitori): almeno 5 giorni lavorativi
+# prima (lunedì-venerdì; le festività non sono contate). Togliere un iscritto resta a 3 giorni.
+GIORNI_LAVORATIVI_ANNULLAMENTO_AULA = 5
 # Finestra del pannello "Alert scadenze" e del popup di scadenza per lo store.
 GIORNI_ALERT_SCADENZA = 45
 # Un'aula non parte mai con meno di PARTECIPANTI_MINIMI iscritti: GIORNI_AVVISO_MINIMO
@@ -635,6 +638,27 @@ def cancellazione_consentita(sessione, utente):
     return timezone.now() <= sessione.data_confermata - timedelta(days=GIORNI_LIMITE_CANCELLAZIONE)
 
 
+def ultimo_giorno_annullamento(sessione):
+    """Ultimo giorno in cui l'aula confermata si può annullare: 5 giorni lavorativi prima."""
+    if not sessione.data_confermata:
+        return None
+    giorno = timezone.localtime(sessione.data_confermata).date()
+    contati = 0
+    while contati < GIORNI_LAVORATIVI_ANNULLAMENTO_AULA:
+        giorno -= timedelta(days=1)
+        if giorno.weekday() < 5:
+            contati += 1
+    return giorno
+
+
+def annullamento_aula_consentito(sessione, utente):
+    if utente.livello_accesso in RUOLI_ADMIN:
+        return True
+    if sessione.stato != 'CONFERMATA' or not sessione.data_confermata:
+        return True
+    return timezone.localdate() <= ultimo_giorno_annullamento(sessione)
+
+
 def _verifica_cancellazione(sessione, utente, cosa):
     if not cancellazione_consentita(sessione, utente):
         raise TransizioneNonValida(
@@ -709,10 +733,13 @@ def elimina_sessione(sessione):
 def annulla_sessione(sessione, utente):
     """Cascata definita in §5: rimuove evento di calendario e iscrizioni collegate,
     senza step di conferma intermedi. Raggiungibile da qualunque stato precedente a
-    COMPLETATA; per una sessione confermata vale la regola dei 7 giorni."""
+    COMPLETATA; per una sessione confermata servono 5 giorni lavorativi di preavviso."""
     if sessione.stato in ('COMPLETATA', 'ANNULLATA', 'RIFIUTATA'):
         raise TransizioneNonValida(f'Non è possibile annullare una sessione nello stato {sessione.stato}.')
-    _verifica_cancellazione(sessione, utente, 'la formazione')
+    if not annullamento_aula_consentito(sessione, utente):
+        raise TransizioneNonValida(
+            f"Non è più possibile annullare l'aula: va fatto almeno {GIORNI_LAVORATIVI_ANNULLAMENTO_AULA} giorni "
+            f"lavorativi prima (entro il {ultimo_giorno_annullamento(sessione):%d/%m/%Y}). Contatta l'EHS Admin.")
 
     with transaction.atomic():
         stato_precedente = _annulla(sessione, utente, 'Sessione annullata: evento e iscrizioni rimossi automaticamente')
