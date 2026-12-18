@@ -22,7 +22,7 @@ from users.models import Role, User
 
 from .destinazioni import da_destinare, gruppi, gruppo_di, ha_sezione, trova_gruppo
 from .excel import excel_feedback, excel_percorsi
-from .models import BloccoDestinazioni, ComunicazioneDestinazioni, ConfigurazioneGWU, PercorsoGWU
+from .models import BloccoDestinazioni, ComunicazioneDestinazioni, ConfigurazioneGWU, PercorsoGWU, chiave_gruppo
 from .serializers import DestinazioneSerializer, PercorsoGWUSerializer
 from .pin import controlla_pin
 from matrix.services import ha_matrix
@@ -703,7 +703,7 @@ def _percorso_da_destinare(utente_id, oggi):
     return None
 
 
-def _scelte_simulazione(sim, user):
+def _scelte_simulazione(sim, user, chiave=None):
     from matrix.services import RUOLI_MATRIX
     oggi = timezone.localdate()
     nomi_ruolo = {nome: k for k, nomi in RUOLI_MATRIX for nome in nomi}
@@ -716,6 +716,9 @@ def _scelte_simulazione(sim, user):
             altre.append({**riga, 'ruolo': nomi_ruolo.get(m.ruolo_a.nome, m.ruolo_a.nome) if m.ruolo_a_id else '',
                           'data_effettiva': m.data_effettiva})
             continue
+        chiave_p = chiave_gruppo(p.edizione, p.provenienza, p.data_nomina)
+        if chiave and chiave_p != chiave:
+            continue  # aperta da un'edizione: solo le sue persone
         gruppo = gruppo_di(p, user, oggi)
         if gruppo is None:
             motivo = 'edizione non ancora visibile'
@@ -725,7 +728,7 @@ def _scelte_simulazione(sim, user):
             motivo = 'destinazioni non ancora aperte'
         else:
             motivo = ''
-        gwu.append({**riga, 'percorso': p.id, 'edizione': f'{p.edizione} {p.provenienza}', 'ruolo_target': p.ruolo_target,
+        gwu.append({**riga, 'percorso': p.id, 'chiave': chiave_p, 'edizione': f'{p.edizione} {p.provenienza}', 'ruolo_target': p.ruolo_target,
                     'attuale': p.store_destinazione.nome if p.store_destinazione_id else '',
                     'applicabile': not motivo, 'motivo': motivo})
     negozi = {s.id: s for s in Store.objects.filter(pk__in=[int(k) for k in (sim.ritocchi or {}) if str(k).isdigit()])}
@@ -741,7 +744,8 @@ class SimulazioniDestinazioniView(APIView):
 
     def get(self, request):
         from matrix.models import Simulazione
-        return Response([_scelte_simulazione(s, request.user) for s in Simulazione.objects.filter(creata_da=request.user)])
+        chiave = request.query_params.get('chiave') or None
+        return Response([_scelte_simulazione(s, request.user, chiave) for s in Simulazione.objects.filter(creata_da=request.user)])
 
 
 class ApplicaSimulazioneView(APIView):
@@ -753,7 +757,7 @@ class ApplicaSimulazioneView(APIView):
     def post(self, request, pk):
         from matrix.models import Simulazione
         sim = get_object_or_404(Simulazione, pk=pk, creata_da=request.user)
-        scelte = _scelte_simulazione(sim, request.user)
+        scelte = _scelte_simulazione(sim, request.user, request.data.get('chiave') or None)
         applicate = []
         for g in scelte['gwu']:
             if not g['applicabile']:

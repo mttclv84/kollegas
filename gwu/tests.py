@@ -302,9 +302,12 @@ class BlocchiDestinazioniTest(TestCase):
             self.assertEqual([(g['cognome'], g['a'], g['applicabile']) for g in dati[0]['gwu']], [('Pos', 'Brescia', True)])
             self.assertEqual(len(dati[0]['altre']), 1)
             self.assertEqual(dati[0]['numeri'], [{'negozio': 'Brescia', 'codice': '278', 'ruolo': 'DM', 'delta': 1}])
+            chiave = dati[0]['gwu'][0]['chiave']
+            self.assertEqual(self.area.get('/api/gwu/destinazioni/simulazioni/', {'chiave': 'altra'}).json()[0]['gwu'], [])
+            self.assertEqual(len(self.area.get('/api/gwu/destinazioni/simulazioni/', {'chiave': chiave}).json()[0]['gwu']), 1)
             self.pos.refresh_from_db()
             self.assertIsNone(self.pos.store_destinazione_id)  # la simulazione da sola non cambia nulla
-            r = self.area.post(f'/api/gwu/destinazioni/simulazioni/{sim.id}/applica/')
+            r = self.area.post(f'/api/gwu/destinazioni/simulazioni/{sim.id}/applica/', {'chiave': chiave}, format='json')
             self.assertEqual(r.json()['applicate'], ['Pos X → Brescia'])
         self.pos.refresh_from_db(); self.attesa.refresh_from_db()
         self.assertEqual(self.pos.store_destinazione_id, b.id)
