@@ -788,15 +788,24 @@ class ApplicaSimulazioneView(APIView):
 
 
 class NegoziGuidataView(APIView):
-    """GET /gwu/destinazioni/negozi/ — i negozi attivi con area territoriale e flusso (Gestione cluster),
-    per la simulazione guidata."""
+    """GET /gwu/destinazioni/negozi/ — i negozi di Matrix con area territoriale e flusso (Gestione cluster),
+    Area Kollegas, TeM ideali e TeM operativi di oggi: servono alla simulazione guidata per le percentuali."""
     permission_classes = [AccessoDestinazioni]
 
     def get(self, request):
-        from stores.models import StoreCluster
-        cluster = {c.store_id: c for c in StoreCluster.objects.all()}
-        return Response([{
-            'id': s.id, 'codice': s.codice_store, 'nome': s.nome,
-            'area_territoriale': getattr(cluster.get(s.id), 'area_territoriale', ''),
-            'flusso': getattr(cluster.get(s.id), 'flusso', ''),
-        } for s in Store.objects.filter(is_active=True)])
+        from collections import Counter
+        from matrix.services import ideale, negozi_matrix, persone_matrix, riga_persona
+        negozi = list(negozi_matrix().select_related('cluster'))
+        tm = Counter(r['negozio'] for r in map(riga_persona, persone_matrix([n.id for n in negozi]))
+                     if r['ruolo'] == 'TM' and not r['long_absence'])
+        risultato = []
+        for n in negozi:
+            c = getattr(n, 'cluster', None)
+            area = next(iter(n.aree.all()), None)
+            risultato.append({
+                'id': n.id, 'codice': n.codice_store, 'nome': n.nome,
+                'area_territoriale': c.area_territoriale if c else '', 'flusso': c.flusso if c else '',
+                'area': area.numero if area else None,
+                'ideale_tm': ideale(n)['TM'], 'tm': tm.get(n.id, 0),
+            })
+        return Response(risultato)

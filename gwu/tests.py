@@ -306,6 +306,7 @@ class BlocchiDestinazioniTest(TestCase):
             StoreCluster.objects.create(store=b, area_territoriale='nord', flusso='alto')
             negozi = {n['codice']: n for n in self.area.get('/api/gwu/destinazioni/negozi/').json()}
             self.assertEqual((negozi['278']['area_territoriale'], negozi['278']['flusso']), ('nord', 'alto'))
+            self.assertEqual((negozi['278']['ideale_tm'], negozi['278']['tm']), (1, 0))
             chiave = dati[0]['gwu'][0]['chiave']
             self.assertEqual(self.area.get('/api/gwu/destinazioni/simulazioni/', {'chiave': 'altra'}).json()[0]['gwu'], [])
             self.assertEqual(len(self.area.get('/api/gwu/destinazioni/simulazioni/', {'chiave': chiave}).json()[0]['gwu']), 1)
