@@ -741,7 +741,7 @@ def _scelte_simulazione(sim, user, chiave=None):
     numeri = [{'negozio_id': int(k), 'negozio': negozi[int(k)].nome, 'codice': negozi[int(k)].codice_store, 'ruolo': r, 'delta': d}
               for k, ruoli in (sim.ritocchi or {}).items() if str(k).isdigit() and int(k) in negozi
               for r, d in ruoli.items() if d]
-    return {'id': sim.id, 'nome': sim.nome, 'aggiornata_il': sim.aggiornata_il, 'gwu': gwu, 'altre': altre, 'numeri': numeri}
+    return {'id': sim.id, 'nome': sim.nome, 'aggiornata_il': sim.aggiornata_il, 'autore': sim.creata_da.nome_completo, 'gwu': gwu, 'altre': altre, 'numeri': numeri}
 
 
 class SimulazioniDestinazioniView(APIView):

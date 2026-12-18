@@ -143,7 +143,7 @@ def _ritocchi_validi(valore):
 
 def _simulazione(s):
     return {'id': s.id, 'nome': s.nome, 'aggiornata_il': s.aggiornata_il,
-            'creata_da': s.creata_da.email, 'ritocchi': s.ritocchi or {},
+            'creata_da': s.creata_da.email, 'autore': s.creata_da.nome_completo, 'ritocchi': s.ritocchi or {},
             'mosse': [{'utente': m.utente_id, 'negozio_a': m.negozio_a_id,
                        'ruolo_a': next((k for k, nomi in RUOLI_MATRIX if m.ruolo_a and m.ruolo_a.nome in nomi), None),
                        'data_effettiva': m.data_effettiva} for m in s.mosse.select_related('ruolo_a')]}
