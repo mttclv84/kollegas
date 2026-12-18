@@ -77,6 +77,33 @@ def _ruolo_per_chiave(chiave):
     return Role.objects.filter(nome=nomi[0]).first() if nomi else None
 
 
+def proponi_spostamento(utente, negozio_a, ruolo_a, data, autore, nota='', simulazione=None):
+    """Proposta inviata all'Admin da una simulazione: non cambia nulla finché l'Admin non preme
+    COMUNICAZIONE. Una nuova proposta per la stessa persona sostituisce quella in attesa."""
+    SpostamentoPianificato.objects.filter(utente=utente, stato='proposto').update(stato='annullato', annullato_da=autore)
+    return SpostamentoPianificato.objects.create(
+        utente=utente, negozio_da_id=utente.store_id, ruolo_da_id=utente.ruolo_id, negozio_a=negozio_a,
+        ruolo_a=ruolo_a, data_effettiva=data, nota=nota, simulazione=simulazione, creato_da=autore, stato='proposto')
+
+
+def attiva_spostamento(s, admin):
+    """COMUNICAZIONE dell'Admin: la proposta diventa programmata e si applica alla sua data
+    (se la data è oggi o passata, subito)."""
+    s.stato = 'programmato'
+    s.comunicazione_da = admin
+    s.comunicazione_il = timezone.now()
+    s.save(update_fields=['stato', 'comunicazione_da', 'comunicazione_il'])
+    u = s.utente
+    AuditLog.objects.create(
+        actor=admin, azione='crea', target_tipo='spostamento Matrix', target_id=u.id, target_repr=str(u),
+        dettaglio=f'COMUNICAZIONE: spostamento dal {s.data_effettiva:%d/%m/%Y}: '
+                  f'{s.negozio_da.nome if s.negozio_da_id else "—"} → {s.negozio_a.nome}'
+                  + (f', ruolo {s.ruolo_a.nome}' if s.ruolo_a_id and s.ruolo_a_id != s.ruolo_da_id else ''))
+    if s.data_effettiva <= timezone.localdate():
+        applica(s)
+    return s
+
+
 def crea_spostamento(utente, negozio_a, ruolo_a, data, autore, nota='', simulazione=None):
     """Programma lo spostamento. Se la data è oggi o passata si applica subito."""
     s = SpostamentoPianificato.objects.create(

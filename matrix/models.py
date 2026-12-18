@@ -35,16 +35,21 @@ class MossaSimulazione(models.Model):
 
 
 class SpostamentoPianificato(models.Model):
-    """Spostamento deciso: si applica da solo il giorno `data_effettiva` (automatismo giornaliero)."""
-    STATI = [('programmato', 'Programmato'), ('applicato', 'Applicato'), ('annullato', 'Annullato')]
+    """Spostamento di una persona (decisione del 18/12/2026):
+    - 'proposto': inviato all'Admin da una simulazione, non cambia nulla;
+    - 'programmato': l'Admin ha premuto COMUNICAZIONE, si applica da solo il giorno `data_effettiva`;
+    - 'applicato' / 'annullato'."""
+    STATI = [('proposto', 'Proposto'), ('programmato', 'Programmato'), ('applicato', 'Applicato'), ('annullato', 'Annullato')]
 
     utente = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='spostamenti_matrix')
     negozio_da = models.ForeignKey('stores.Store', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     ruolo_da = models.ForeignKey('users.Role', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     negozio_a = models.ForeignKey('stores.Store', on_delete=models.PROTECT, related_name='+')
     ruolo_a = models.ForeignKey('users.Role', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
-    data_effettiva = models.DateField()
+    data_effettiva = models.DateField(null=True, blank=True)
     nota = models.CharField(max_length=300, blank=True)
+    comunicazione_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    comunicazione_il = models.DateTimeField(null=True, blank=True)
     simulazione = models.ForeignKey(Simulazione, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     stato = models.CharField(max_length=12, choices=STATI, default='programmato')
     creato_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='+')

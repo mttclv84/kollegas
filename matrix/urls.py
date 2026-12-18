@@ -8,8 +8,9 @@ urlpatterns = [
     path('matrix/ideale/<int:pk>/', views.IdealeView.as_view()),
     path('matrix/simulazioni/', views.SimulazioniView.as_view()),
     path('matrix/simulazioni/<int:pk>/', views.SimulazioneView.as_view()),
-    path('matrix/spostamenti/', views.SpostamentiView.as_view()),
+    path('matrix/proposte/', views.ProposteView.as_view()),
     path('matrix/spostamenti/<int:pk>/', views.SpostamentoView.as_view()),
+    path('matrix/spostamenti/<int:pk>/comunicazione/', views.ComunicazioneSpostamentoView.as_view()),
     path('matrix/compleanno/<int:pk>/', views.CompleannoView.as_view()),
     path('matrix/accessi/', views.AccessiView.as_view()),
 ]

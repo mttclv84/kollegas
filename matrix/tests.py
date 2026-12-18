@@ -36,9 +36,12 @@ class MatrixTest(TestCase):
         self.c(self.admin).post('/api/matrix/accessi/', {'utente': self.ho.id, 'accesso': True}, format='json')
         self.ho.refresh_from_db()
         self.assertEqual(self.c(self.ho).get('/api/matrix/dati/').status_code, 200)
-        # gli Area non decidono gli spostamenti
-        r = self.c(self.area).post('/api/matrix/spostamenti/', {'mosse': []}, format='json')
-        self.assertEqual(r.status_code, 403)
+        # gli Area propongono ma non danno la COMUNICAZIONE
+        self.c(self.area).post('/api/matrix/proposte/', {'mosse': [{'utente': self.p.id, 'negozio_a': self.b.id}]}, format='json')
+        s = SpostamentoPianificato.objects.get()
+        self.assertEqual(self.c(self.area).post(f'/api/matrix/spostamenti/{s.id}/comunicazione/').status_code, 403)
+        self.assertEqual(self.c(self.area).get('/api/matrix/dati/').json()['proposte'], [])
+        self.assertEqual(len(self.c(self.admin).get('/api/matrix/dati/').json()['proposte']), 1)
 
     def test_ricerca_accessi(self):
         r = self.c(self.admin).get('/api/matrix/accessi/', {'q': 'ross'})
@@ -56,30 +59,49 @@ class MatrixTest(TestCase):
         self.assertEqual({p['cognome']: (p['ruolo'], p['long_absence']) for p in d['persone']},
                          {'Rossi': ('DM', False), 'Verdi': ('TM', True)})
 
+    def proponi(self, chi, data=None, negozio=None, ruolo=None):
+        m = {'utente': self.p.id, 'negozio_a': (negozio or self.b).id}
+        if data: m['data_effettiva'] = data.isoformat()
+        if ruolo: m['ruolo_a'] = ruolo
+        r = self.c(chi).post('/api/matrix/proposte/', {'mosse': [m]}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        return SpostamentoPianificato.objects.filter(stato='proposto').latest('id')
+
     def test_spostamento_alla_data(self):
         domani = datetime.date.today() + datetime.timedelta(days=1)
-        r = self.c(self.admin).post('/api/matrix/spostamenti/', {'mosse': [
-            {'utente': self.p.id, 'negozio_a': self.b.id, 'ruolo_a': 'TM', 'data_effettiva': domani.isoformat()}]}, format='json')
-        self.assertEqual(r.status_code, 201, r.content)
+        s = self.proponi(self.area, ruolo='TM')  # senza data
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.store_id, self.a.id)  # la proposta non cambia nulla
+        self.assertEqual(self.c(self.admin).post(f'/api/matrix/spostamenti/{s.id}/comunicazione/').status_code, 400)  # manca la data
+        self.c(self.admin).patch(f'/api/matrix/spostamenti/{s.id}/', {'data_effettiva': domani.isoformat()}, format='json')
+        self.assertEqual(self.c(self.admin).post(f'/api/matrix/spostamenti/{s.id}/comunicazione/').json()['stato'], 'programmato')
         self.p.refresh_from_db()
         self.assertEqual(self.p.store_id, self.a.id)  # fino al giorno prima resta com'è
         ControlloGiornalieroMatrix.objects.all().delete()
         esegui_automatismi_giornalieri(domani)
         self.p.refresh_from_db()
         self.assertEqual((self.p.store_id, self.p.ruolo_id), (self.b.id, self.tm.id))
-        self.assertEqual(SpostamentoPianificato.objects.get().stato, 'applicato')
+        self.assertEqual(SpostamentoPianificato.objects.get(pk=s.id).stato, 'applicato')
         self.assertTrue(PercorsoCrescita.objects.filter(user=self.p, tipo_evento='trasferimento').exists())
 
-    def test_oggi_subito_e_annullamento(self):
-        oggi = datetime.date.today().isoformat()
-        self.c(self.admin).post('/api/matrix/spostamenti/', {'mosse': [
-            {'utente': self.p.id, 'negozio_a': self.b.id, 'data_effettiva': oggi}]}, format='json')
+    def test_proposta_non_comunicata_non_si_applica(self):
+        ieri = datetime.date.today() - datetime.timedelta(days=1)
+        s = self.proponi(self.area, data=ieri)
+        ControlloGiornalieroMatrix.objects.all().delete()
+        esegui_automatismi_giornalieri()
         self.p.refresh_from_db()
-        self.assertEqual((self.p.store_id, self.p.ruolo_id), (self.b.id, self.dm.id))
-        futura = (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
-        self.c(self.admin).post('/api/matrix/spostamenti/', {'mosse': [
-            {'utente': self.p.id, 'negozio_a': self.a.id, 'data_effettiva': futura}]}, format='json')
-        s = SpostamentoPianificato.objects.get(stato='programmato')
+        self.assertEqual(self.p.store_id, self.a.id)
+        self.assertEqual(SpostamentoPianificato.objects.get(pk=s.id).stato, 'proposto')
+
+    def test_oggi_subito_spegni_e_annullamento(self):
+        s = self.proponi(self.area, data=datetime.date.today())
+        self.c(self.admin).post(f'/api/matrix/spostamenti/{s.id}/comunicazione/')
+        self.p.refresh_from_db()
+        self.assertEqual((self.p.store_id, self.p.ruolo_id), (self.b.id, self.dm.id))  # data di oggi: subito
+        futura = datetime.date.today() + datetime.timedelta(days=30)
+        s = self.proponi(self.area, data=futura, negozio=self.a)
+        self.c(self.admin).post(f'/api/matrix/spostamenti/{s.id}/comunicazione/')
+        self.assertEqual(self.c(self.admin).post(f'/api/matrix/spostamenti/{s.id}/comunicazione/').json()['stato'], 'proposto')  # spenta
         self.assertEqual(self.c(self.admin).delete(f'/api/matrix/spostamenti/{s.id}/').status_code, 204)
         self.assertEqual(SpostamentoPianificato.objects.get(pk=s.id).stato, 'annullato')
 

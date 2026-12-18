@@ -14,7 +14,8 @@ from stores.models import Store, StoreCluster
 from users.models import AuditLog, Role, User
 
 from .models import MossaSimulazione, Simulazione, SpostamentoPianificato
-from .services import (CAMPI_IDEALE, CHIAVE_RUOLO, RUOLI_MATRIX, _ruolo_per_chiave, crea_spostamento, ha_matrix, ideale,
+from .services import (CAMPI_IDEALE, CHIAVE_RUOLO, RUOLI_MATRIX, _ruolo_per_chiave, attiva_spostamento, ha_matrix, ideale,
+                       proponi_spostamento,
                        in_attesa_destinazione, negozi_matrix, persone_matrix, puo_decidere, riga_persona)
 
 
@@ -54,7 +55,7 @@ class DatiView(APIView):
         negozi = list(negozi_matrix())
         persone = persone_matrix([n.id for n in negozi])
         spostamenti = (SpostamentoPianificato.objects.filter(stato='programmato')
-                       .select_related('utente', 'negozio_a', 'negozio_da', 'ruolo_a', 'ruolo_da', 'creato_da'))
+                       .select_related('utente', 'negozio_a', 'negozio_da', 'ruolo_a', 'ruolo_da', 'creato_da', 'simulazione'))
         return Response({
             'oggi': datetime.date.today(),
             'ruoli': [k for k, _ in RUOLI_MATRIX],
@@ -65,16 +66,11 @@ class DatiView(APIView):
                 'ideale': ideale(n),
             } for n in negozi],
             'persone': [riga_persona(u) for u in persone],
-            'spostamenti': [{
-                'id': s.id, 'utente': s.utente_id, 'nome': f'{s.utente.cognome} {s.utente.nome}',
-                'negozio_da': s.negozio_da.nome if s.negozio_da_id else '', 'negozio_a': s.negozio_a.nome,
-                'negozio_a_id': s.negozio_a_id,
-                'ruolo_da': s.ruolo_da.nome if s.ruolo_da_id else '', 'ruolo_a': s.ruolo_a.nome if s.ruolo_a_id else '',
-                'ruolo_a_chiave': CHIAVE_RUOLO.get(s.ruolo_a.nome) if s.ruolo_a_id else None,
-                'data_effettiva': s.data_effettiva, 'nota': s.nota,
-                'creato_da': s.creato_da.email if s.creato_da_id else '',
-            } for s in spostamenti],
+            'spostamenti': [_riga_spostamento(s) for s in spostamenti],
             'in_attesa': in_attesa_destinazione(),
+            'proposte': [_riga_spostamento(x) for x in SpostamentoPianificato.objects.filter(stato='proposto')
+                         .select_related('utente', 'negozio_a', 'negozio_da', 'ruolo_a', 'ruolo_da', 'creato_da', 'simulazione')]
+            if puo_decidere(request.user) else [],
             'admin': puo_decidere(request.user),
         })
 
@@ -197,45 +193,97 @@ class SimulazioneView(APIView):
         return Response(status=204)
 
 
-class SpostamentiView(APIView):
-    """POST /matrix/spostamenti/ {mosse:[…], nota?} — l'Admin rende effettivi gli spostamenti:
-    ciascuno si applica il giorno della sua data (oggi o prima = subito)."""
-    permission_classes = [SoloAdminMatrix]
+def _riga_spostamento(s):
+    return {
+        'id': s.id, 'utente': s.utente_id, 'nome': f'{s.utente.cognome} {s.utente.nome}',
+        'negozio_da': s.negozio_da.nome if s.negozio_da_id else '', 'negozio_a': s.negozio_a.nome,
+        'negozio_a_id': s.negozio_a_id,
+        'ruolo_da': s.ruolo_da.nome if s.ruolo_da_id else '', 'ruolo_a': s.ruolo_a.nome if s.ruolo_a_id else '',
+        'ruolo_a_chiave': CHIAVE_RUOLO.get(s.ruolo_a.nome) if s.ruolo_a_id else None,
+        'data_effettiva': s.data_effettiva, 'nota': s.nota, 'stato': s.stato,
+        'creato_da': s.creato_da.nome_completo if s.creato_da_id else '',
+        'creato_il': s.creato_il,
+        'simulazione': s.simulazione.nome if s.simulazione_id else '',
+        'comunicazione_il': s.comunicazione_il,
+    }
+
+
+class ProposteView(APIView):
+    """POST /matrix/proposte/ {mosse:[…], simulazione?} — chi lavora in Matrix invia all'Admin gli
+    spostamenti di persone precise della sua simulazione. Non cambia nulla: compaiono in
+    Spostamenti programmati e diventano veri solo con la COMUNICAZIONE dell'Admin."""
+    permission_classes = [AccessoMatrix]
 
     def post(self, request):
+        from avvisi.views import crea_avviso
         mosse, errore = _mosse_valide(request.data.get('mosse'))
         if errore:
             return Response({'detail': errore}, status=400)
         if not mosse:
-            return Response({'detail': 'Nessuno spostamento.'}, status=400)
-        if any(d is None for *_, d in mosse):
-            return Response({'detail': 'Ogni spostamento ha bisogno della data in cui diventa effettivo.'}, status=400)
-        gia = set(SpostamentoPianificato.objects.filter(stato='programmato', utente__in=[u for u, *_ in mosse])
-                  .values_list('utente_id', flat=True))
-        if gia:
-            nomi = ', '.join(str(u) for u, *_ in mosse if u.id in gia)
-            return Response({'detail': f'Hanno già uno spostamento programmato: {nomi}. Annullalo prima.'}, status=400)
-        sim = Simulazione.objects.filter(pk=request.data.get('simulazione')).first()
-        nota = (request.data.get('nota') or '').strip()[:300]
+            return Response({'detail': 'Nessuno spostamento da inviare.'}, status=400)
+        gwu = {x['utente'] for x in in_attesa_destinazione()}
+        mosse = [m for m in mosse if m[0].id not in gwu]  # i GWU in attesa passano da Destinazioni GWU
+        if not mosse:
+            return Response({'detail': 'Le destinazioni dei GWU RA-TM si applicano da Destinazioni GWU.'}, status=400)
+        sim = Simulazione.objects.filter(pk=request.data.get('simulazione'), creata_da=request.user).first()
         with transaction.atomic():
-            fatti = [crea_spostamento(u, n, r, d, request.user, nota, sim) for u, n, r, d in mosse]
-        return Response({'creati': len(fatti), 'applicati_subito': sum(1 for s in fatti if s.stato == 'applicato')},
-                        status=201)
+            for u, n, r, d in mosse:
+                proponi_spostamento(u, n, r, d, request.user, simulazione=sim)
+            crea_avviso(f'Matrix: {len(mosse)} spostamenti proposti da {request.user.nome_completo}',
+                        'Li trovi in Matrix → Spostamenti programmati: diventano veri con COMUNICAZIONE.',
+                        link='/matrix', livelli=['admin'], autore=request.user)
+        return Response({'inviati': len(mosse)}, status=201)
 
 
 class SpostamentoView(APIView):
-    """DELETE /matrix/spostamenti/<id>/ — annulla uno spostamento non ancora applicato."""
+    """Solo Admin. PATCH /matrix/spostamenti/<id>/ {data_effettiva} — corregge la data (non applicati);
+    DELETE — rifiuta la proposta o annulla lo spostamento programmato."""
     permission_classes = [SoloAdminMatrix]
 
+    def patch(self, request, pk):
+        s = get_object_or_404(SpostamentoPianificato, pk=pk, stato__in=['proposto', 'programmato'])
+        data = _data(request.data.get('data_effettiva'))
+        if data is None:
+            return Response({'detail': 'Data non valida.'}, status=400)
+        if s.stato == 'programmato' and data <= datetime.date.today():
+            return Response({'detail': 'Per uno spostamento già comunicato scegli una data futura.'}, status=400)
+        s.data_effettiva = data
+        s.save(update_fields=['data_effettiva'])
+        return Response(_riga_spostamento(s))
+
     def delete(self, request, pk):
-        s = get_object_or_404(SpostamentoPianificato, pk=pk, stato='programmato')
+        s = get_object_or_404(SpostamentoPianificato, pk=pk, stato__in=['proposto', 'programmato'])
+        era = s.stato
         s.stato = 'annullato'
         s.annullato_da = request.user
         s.save(update_fields=['stato', 'annullato_da'])
         AuditLog.objects.create(actor=request.user, azione='elimina', target_tipo='spostamento Matrix',
                                 target_id=s.utente_id, target_repr=str(s.utente),
-                                dettaglio=f'Annullato lo spostamento del {s.data_effettiva:%d/%m/%Y} verso {s.negozio_a.nome}')
+                                dettaglio=('Rifiutata la proposta' if era == 'proposto' else 'Annullato lo spostamento')
+                                + f' verso {s.negozio_a.nome}')
         return Response(status=204)
+
+
+class ComunicazioneSpostamentoView(APIView):
+    """POST /matrix/spostamenti/<id>/comunicazione/ — solo Admin: accende la COMUNICAZIONE (la proposta
+    diventa programmata e si applica alla sua data) o la spegne (torna proposta, se non ancora applicata)."""
+    permission_classes = [SoloAdminMatrix]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        s = get_object_or_404(SpostamentoPianificato.objects.select_for_update(), pk=pk, stato__in=['proposto', 'programmato'])
+        if s.stato == 'programmato':
+            s.stato = 'proposto'
+            s.comunicazione_da = None
+            s.comunicazione_il = None
+            s.save(update_fields=['stato', 'comunicazione_da', 'comunicazione_il'])
+            return Response(_riga_spostamento(s))
+        if not s.data_effettiva:
+            return Response({'detail': 'Metti prima la data in cui avviene lo spostamento.'}, status=400)
+        if SpostamentoPianificato.objects.filter(utente=s.utente, stato='programmato').exclude(pk=s.pk).exists():
+            return Response({'detail': 'Questa persona ha già uno spostamento comunicato: annullalo prima.'}, status=400)
+        attiva_spostamento(s, request.user)
+        return Response(_riga_spostamento(s))
 
 
 class CompleannoView(APIView):
