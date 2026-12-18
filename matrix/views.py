@@ -64,6 +64,8 @@ class DatiView(APIView):
                 'area': (lambda a: {'id': a.id, 'numero': a.numero, 'manager': a.area_manager_retail, 'bp': a.area_bp} if a else None)(
                     next(iter(n.aree.all()), None)),
                 'ideale': ideale(n),
+                # Zona del negozio (Gestione cluster): per il riequilibrio guidato tra TeM.
+                'zona': getattr(getattr(n, 'cluster', None), 'area_territoriale', ''),
             } for n in negozi],
             'persone': [riga_persona(u) for u in persone],
             'spostamenti': [_riga_spostamento(s) for s in spostamenti],
