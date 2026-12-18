@@ -329,6 +329,16 @@ class BlocchiDestinazioniTest(TestCase):
             self.assertEqual(self.admin.post('/api/gwu/destinazioni/blocca/', {'chiave': g['chiave']}, format='json').status_code, 403)
             self.assertEqual(self.admin.post('/api/gwu/destinazioni/comunicazione/', {'chiave': g['chiave']}, format='json').status_code, 403)
 
+    def test_flusso_suggerito_solo_admin_sempre(self):
+        from unittest import mock
+        with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 10)):  # edizione non ancora aperta
+            url = f'/api/gwu/destinazioni/{self.pos.id}/'
+            self.assertEqual(self.area.patch(url, {'store_consigliato': 'alto'}, format='json').status_code, 403)
+            self.assertEqual(self.admin.patch(url, {'store_consigliato': 'alto'}, format='json').status_code, 200)
+            self.assertEqual(self.admin.patch(url, {'store_consigliato': 'xx'}, format='json').status_code, 400)
+        self.pos.refresh_from_db()
+        self.assertEqual(self.pos.store_consigliato, 'alto')
+
     def test_salva_blocca_e_sblocco(self):
         from unittest import mock
         with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 20)):

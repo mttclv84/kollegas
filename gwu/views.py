@@ -297,6 +297,16 @@ class DestinazioneDetailView(APIView):
     def patch(self, request, pk):
         percorso = get_object_or_404(_queryset(), pk=pk)
         blocca_se_storico(percorso)
+        # Il flusso suggerito (A/M/B) lo cambia solo l'Admin, sempre (decisione del 18/12/2026).
+        if 'store_consigliato' in request.data:
+            if request.user.livello_accesso != 'admin':
+                raise PermissionDenied("Solo l'Admin modifica il flusso suggerito.")
+            valore = request.data.get('store_consigliato') or ''
+            if valore not in ('', *dict(PercorsoGWU.FLUSSO_CHOICES)):
+                return Response({'detail': 'Flusso non valido.'}, status=status.HTTP_400_BAD_REQUEST)
+            percorso.store_consigliato = valore
+            percorso.save(update_fields=['store_consigliato', 'updated_at'])
+            return Response(DestinazioneSerializer(percorso).data)
         gruppo = gruppo_di(percorso, request.user)
         if gruppo is None or not gruppo['modificabile']:
             raise PermissionDenied('Le destinazioni di questa edizione non sono modificabili adesso '
