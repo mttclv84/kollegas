@@ -336,3 +336,59 @@ class AccessiView(APIView):
                                 target_repr=str(u), dettaglio=f'Accesso Matrix {"sbloccato" if u.accesso_matrix else "bloccato"}')
         return Response({'accesso': u.accesso_matrix})
 
+
+
+class SoloPrevisionale(BasePermission):
+    message = 'Non hai accesso al Mapping previsionale.'
+
+    def has_permission(self, request, view):
+        from .previsionale import ha_previsionale
+        return ha_previsionale(request.user) and controlla_pin(request)
+
+
+class MappingPrevisionaleView(APIView):
+    """GET /matrix/mapping-previsionale/<store_id>/?data=AAAA-MM-GG — il Mapping del negozio a quella data."""
+    permission_classes = [SoloPrevisionale]
+
+    def get(self, request, store_id):
+        from stores.serializers import StoreClusterSerializer
+        from .previsionale import mapping_previsionale
+        store = get_object_or_404(Store, pk=store_id, is_active=True)
+        oggi = datetime.date.today()
+        data = _data(request.query_params.get('data')) or oggi
+        if data < oggi:
+            return Response({'detail': 'Scegli oggi o una data futura.'}, status=400)
+        collaboratori, usciti = mapping_previsionale(store, data, oggi)
+        cluster, _ = StoreCluster.objects.get_or_create(store=store)
+        area = store.aree.first()
+        return Response({
+            'store': {'id': store.id, 'nome': store.nome}, 'data': data,
+            'cluster': StoreClusterSerializer(cluster).data,
+            'collaboratori': collaboratori, 'usciti': usciti,
+            'area': {'numero': area.numero, 'area_manager_retail': area.area_manager_retail, 'area_bp': area.area_bp} if area else None,
+        })
+
+
+class AccessiPrevisionaleView(APIView):
+    """GET /matrix/accessi-previsionale/?q= — chi vede il Mapping previsionale; POST {utente, accesso} (Admin)."""
+    permission_classes = [SoloAdminMatrix]
+
+    def get(self, request):
+        q = (request.query_params.get('q') or '').strip()
+        qs = User.objects.filter(is_active=True).exclude(livello_accesso__in=('admin', 'fornitore', 'store'))
+        if q:
+            for parola in q.split():
+                qs = qs.filter(Q(cognome__icontains=parola) | Q(nome__icontains=parola) | Q(email__icontains=parola))
+            qs = qs.order_by('cognome', 'nome')[:30]
+        else:
+            qs = qs.filter(accesso_mapping_previsionale=True).order_by('cognome', 'nome')
+        return Response([{'id': u.id, 'nome': f'{u.cognome} {u.nome}', 'email': u.email,
+                          'livello': u.livello_accesso, 'accesso': u.accesso_mapping_previsionale} for u in qs])
+
+    def post(self, request):
+        u = get_object_or_404(User, pk=request.data.get('utente'))
+        u.accesso_mapping_previsionale = bool(request.data.get('accesso'))
+        u.save(update_fields=['accesso_mapping_previsionale'])
+        AuditLog.objects.create(actor=request.user, azione='modifica', target_tipo='utente', target_id=u.id, target_repr=str(u),
+                                dettaglio=f'Accesso Mapping previsionale {"sbloccato" if u.accesso_mapping_previsionale else "bloccato"}')
+        return Response({'accesso': u.accesso_mapping_previsionale})

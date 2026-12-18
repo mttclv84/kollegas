@@ -100,6 +100,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     accesso_gwu_analytics = models.BooleanField(default=False)
     # Matrix (Area Riservata, 17/12/2026): Admin e Area la vedono sempre, gli altri se l'Admin la sblocca.
     accesso_matrix = models.BooleanField(default=False)
+    # Mapping previsionale (18/12/2026): oltre all'Admin, chi l'Admin sblocca.
+    accesso_mapping_previsionale = models.BooleanField(default=False)
     # Compleanno senza anno (17/12/2026): solo giorno e mese, per ricordarlo.
     compleanno_giorno = models.PositiveSmallIntegerField(null=True, blank=True)
     compleanno_mese = models.PositiveSmallIntegerField(null=True, blank=True)

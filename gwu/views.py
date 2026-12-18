@@ -26,6 +26,7 @@ from .models import BloccoDestinazioni, ComunicazioneDestinazioni, Configurazion
 from .serializers import DestinazioneSerializer, PercorsoGWUSerializer
 from .pin import controlla_pin
 from matrix.services import ha_matrix
+from matrix.previsionale import ha_previsionale
 from .services import RUOLO_PERCORSO, applica_automatismi, attiva_se_in_percorso, fasi_in_corso
 
 
@@ -142,6 +143,7 @@ class AccessoView(APIView):
             'gestione_accessi': request.user.livello_accesso == 'admin',
             'analytics': ha_analytics(request.user),
             'matrix': ha_matrix(request.user),
+            'mapping_previsionale': ha_previsionale(request.user),
             'link_sharepoint': config.link_sharepoint if sezione else '',
             # Pallino nel menu: richieste di sblocco delle destinazioni da decidere (Admin).
             'sblocchi_in_attesa': (BloccoDestinazioni.objects.filter(stato='richiesta').count()

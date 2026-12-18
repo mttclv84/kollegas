@@ -114,6 +114,25 @@ class MatrixTest(TestCase):
         self.assertEqual(len(self.c(self.area).get('/api/matrix/simulazioni/').json()), 1)
         self.assertEqual(len(self.c(self.admin).get('/api/matrix/simulazioni/').json()), 0)  # solo le proprie
 
+    def test_mapping_previsionale(self):
+        futura = datetime.date.today() + datetime.timedelta(days=20)
+        s = self.proponi(self.area, data=futura, ruolo='TM')
+        self.c(self.admin).post(f'/api/matrix/spostamenti/{s.id}/comunicazione/')
+        url_b = f'/api/matrix/mapping-previsionale/{self.b.id}/'
+        prima = self.c(self.admin).get(url_b, {'data': (futura - datetime.timedelta(days=1)).isoformat()}).json()
+        self.assertEqual(prima['collaboratori'], [])  # fino al giorno prima non cambia
+        dopo = self.c(self.admin).get(url_b, {'data': futura.isoformat()}).json()
+        self.assertEqual([(c['cognome'], c['ruolo_nome'], c['arriva']) for c in dopo['collaboratori']], [('Rossi', 'Team Manager', True)])
+        a = self.c(self.admin).get(f'/api/matrix/mapping-previsionale/{self.a.id}/', {'data': futura.isoformat()}).json()
+        self.assertEqual([u['nome'] for u in a['usciti']], ['Rossi Anna'])
+        self.p.refresh_from_db()
+        self.assertEqual(self.p.store_id, self.a.id)  # in Kollegas non cambia nulla
+        # Accessi: solo Admin e chi sblocca l'Admin.
+        self.assertEqual(self.c(self.area).get(url_b).status_code, 403)
+        self.c(self.admin).post('/api/matrix/accessi-previsionale/', {'utente': self.ho.id, 'accesso': True}, format='json')
+        self.ho.refresh_from_db()
+        self.assertEqual(self.c(self.ho).get(url_b).status_code, 200)
+
     def test_simulazioni_scadute_dopo_30_giorni(self):
         from django.utils import timezone
         from .models import Simulazione
