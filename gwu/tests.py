@@ -339,6 +339,10 @@ class BlocchiDestinazioniTest(TestCase):
             self.assertEqual(self.admin.patch(url, {'store_consigliato': 'xx'}, format='json').status_code, 400)
         self.pos.refresh_from_db()
         self.assertEqual(self.pos.store_consigliato, 'alto')
+        from .models import BloccoDestinazioni
+        BloccoDestinazioni.objects.create(edizione='', provenienza='', data_nomina=D(2027, 2, 28), bloccato_da=self.admin_u)
+        with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 20)):
+            self.assertEqual(self.admin.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'store_consigliato': 'basso'}, format='json').status_code, 403)
 
     def test_edizioni_con_la_stessa_scadenza_insieme(self):
         from unittest import mock

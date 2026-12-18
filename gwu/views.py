@@ -301,6 +301,9 @@ class DestinazioneDetailView(APIView):
         if 'store_consigliato' in request.data:
             if request.user.livello_accesso != 'admin':
                 raise PermissionDenied("Solo l'Admin modifica il flusso suggerito.")
+            g = gruppo_di(percorso, request.user)
+            if g is not None and g['stato'] != 'aperto':
+                raise PermissionDenied('Scadenza bloccata: il flusso non si modifica più.')
             valore = request.data.get('store_consigliato') or ''
             if valore not in ('', *dict(PercorsoGWU.FLUSSO_CHOICES)):
                 return Response({'detail': 'Flusso non valido.'}, status=status.HTTP_400_BAD_REQUEST)
