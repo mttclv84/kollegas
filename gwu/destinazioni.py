@@ -61,7 +61,8 @@ def gruppi(user, oggi=None):
         if blocco is not None:
             modificabile = False
         elif sezione:
-            modificabile = True
+            # Anche Admin e sezione aspettano la finestra di valutazione (decisione del 18/12/2026).
+            modificabile = oggi >= aperto_dal
         else:
             modificabile = aperto_dal <= oggi < scadenza
         risultato.append({
@@ -71,7 +72,7 @@ def gruppi(user, oggi=None):
             'modificabile': modificabile,
             # "Salva e blocca" lo premono gli Area Manager; la conferma definitiva dell'Admin è la
             # COMUNICAZIONE (decisione del 17/12/2026).
-            'puo_bloccare': blocco is None and (sezione or modificabile),
+            'puo_bloccare': blocco is None and modificabile,
             # Solo l'Admin sblocca, subito e senza richiesta; gli altri chiedono lo sblocco.
             'puo_sbloccare': blocco is not None and user.livello_accesso == 'admin',
             'stato': blocco.stato if blocco else 'aperto',

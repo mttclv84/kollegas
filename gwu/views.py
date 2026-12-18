@@ -364,6 +364,8 @@ class ComunicazioneView(APIView):
         gruppo = trova_gruppo(request.data.get('chiave'), request.user)
         if gruppo is None:
             raise PermissionDenied('Edizione non trovata.')
+        if not gruppo['aperto']:
+            raise PermissionDenied('La finestra di valutazione di questa edizione non è ancora aperta.')
         filtro = dict(edizione=gruppo['edizione'], provenienza=gruppo['provenienza'], data_nomina=gruppo['data_nomina'])
         esistente = ComunicazioneDestinazioni.objects.filter(**filtro)
         if esistente.exists():

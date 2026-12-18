@@ -311,6 +311,15 @@ class BlocchiDestinazioniTest(TestCase):
         self.assertIsNone(self.attesa.store_destinazione_id)  # non era nella simulazione: resta in attesa
         self.assertEqual(self.admin.post(f'/api/gwu/destinazioni/simulazioni/{sim.id}/applica/').status_code, 404)
 
+    def test_tutto_chiuso_prima_della_finestra(self):
+        from unittest import mock
+        with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 10)):  # si apre il 19/01
+            g = self.dest.gruppi(self.admin_u)[0]
+            self.assertFalse(g['modificabile'] or g['puo_bloccare'])
+            self.assertEqual(self.admin.patch(f'/api/gwu/destinazioni/{self.pos.id}/', {'store_destinazione': self.s.id}, format='json').status_code, 403)
+            self.assertEqual(self.admin.post('/api/gwu/destinazioni/blocca/', {'chiave': g['chiave']}, format='json').status_code, 403)
+            self.assertEqual(self.admin.post('/api/gwu/destinazioni/comunicazione/', {'chiave': g['chiave']}, format='json').status_code, 403)
+
     def test_salva_blocca_e_sblocco(self):
         from unittest import mock
         with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 20)):
