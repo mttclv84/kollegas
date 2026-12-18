@@ -96,6 +96,7 @@ class PercorsoGWUSerializer(serializers.ModelSerializer):
 class DestinazioneSerializer(serializers.ModelSerializer):
     """Per gli Area Manager: solo i dati utili a scegliere il negozio di destinazione."""
     store_partenza_nome = serializers.CharField(source='store_partenza.nome', read_only=True, default='')
+    store_partenza_comune = serializers.CharField(source='store_partenza.comune', read_only=True, default='')
     store_destinazione_nome = serializers.CharField(source='store_destinazione.nome', read_only=True, default='')
     destinazione_inserita_da_nome = serializers.CharField(source='destinazione_inserita_da.nome_completo',
                                                           read_only=True, default='')
@@ -104,7 +105,7 @@ class DestinazioneSerializer(serializers.ModelSerializer):
     class Meta:
         model = PercorsoGWU
         fields = ['id', 'cognome', 'nome', 'edizione', 'ruolo_target', 'provenienza', 'store_partenza_nome',
-                  'citta_origine', 'citta_residenza', 'preferenza_territoriale', 'preferenza_flessibile', 'preferenza_note',
+                  'store_partenza_comune', 'citta_origine', 'citta_residenza', 'preferenza_territoriale', 'preferenza_flessibile', 'preferenza_note',
                   'data_nomina', 'scadenza_trasferimento', 'store_destinazione', 'store_destinazione_nome',
                   'destinazione_inserita_da_nome', 'destinazione_inserita_il', 'trasferimento_applicato', 'nso',
                   'store_consigliato', 'downgrade_dal', 'esito_applicato']

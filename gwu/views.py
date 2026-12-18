@@ -799,7 +799,7 @@ class NegoziGuidataView(APIView):
             c = getattr(n, 'cluster', None)
             area = next(iter(n.aree.all()), None)
             risultato.append({
-                'id': n.id, 'codice': n.codice_store, 'nome': n.nome,
+                'id': n.id, 'codice': n.codice_store, 'nome': n.nome, 'comune': n.comune,
                 'area_territoriale': c.area_territoriale if c else '', 'flusso': c.flusso if c else '',
                 'area': area.numero if area else None,
                 'ideale_tm': ideale(n)['TM'], 'tm': tm.get(n.id, 0),
