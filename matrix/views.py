@@ -61,7 +61,7 @@ class DatiView(APIView):
             'ruoli': [k for k, _ in RUOLI_MATRIX],
             'negozi': [{
                 'id': n.id, 'nome': n.nome, 'codice': n.codice_store,
-                'area': (lambda a: {'id': a.id, 'numero': a.numero, 'manager': a.area_manager_retail} if a else None)(
+                'area': (lambda a: {'id': a.id, 'numero': a.numero, 'manager': a.area_manager_retail, 'bp': a.area_bp} if a else None)(
                     next(iter(n.aree.all()), None)),
                 'ideale': ideale(n),
             } for n in negozi],
