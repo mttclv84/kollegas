@@ -753,6 +753,8 @@ class SimulazioniDestinazioniView(APIView):
 
     def get(self, request):
         from matrix.models import Simulazione
+        from matrix.services import pulisci_simulazioni
+        pulisci_simulazioni()
         chiave = request.query_params.get('chiave') or None
         return Response([_scelte_simulazione(s, request.user, chiave) for s in Simulazione.objects.filter(creata_da=request.user)])
 

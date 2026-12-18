@@ -114,6 +114,18 @@ class MatrixTest(TestCase):
         self.assertEqual(len(self.c(self.area).get('/api/matrix/simulazioni/').json()), 1)
         self.assertEqual(len(self.c(self.admin).get('/api/matrix/simulazioni/').json()), 0)  # solo le proprie
 
+    def test_simulazioni_scadute_dopo_30_giorni(self):
+        from django.utils import timezone
+        from .models import Simulazione
+        vecchia = Simulazione.objects.create(nome='Vecchia', creata_da=self.area)
+        Simulazione.objects.filter(pk=vecchia.pk).update(aggiornata_il=timezone.now() - datetime.timedelta(days=31))
+        Simulazione.objects.create(nome='Nuova', creata_da=self.area)
+        nomi = [x['nome'] for x in self.c(self.area).get('/api/matrix/simulazioni/').json()]
+        self.assertEqual(nomi, ['Nuova'])
+        sid = Simulazione.objects.get().id
+        self.assertEqual(self.c(self.admin).delete(f'/api/matrix/simulazioni/{sid}/').status_code, 404)  # solo chi l'ha creata
+        self.assertEqual(self.c(self.area).delete(f'/api/matrix/simulazioni/{sid}/').status_code, 204)
+
     def test_simulazione_con_ritocchi(self):
         r = self.c(self.area).post('/api/matrix/simulazioni/', {'nome': 'Numeri', 'mosse': [],
                                    'ritocchi': {str(self.a.id): {'TM': 2, 'DM': -1, 'SM': 0}}}, format='json')

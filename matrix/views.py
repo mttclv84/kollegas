@@ -154,6 +154,8 @@ class SimulazioniView(APIView):
     permission_classes = [AccessoMatrix]
 
     def get(self, request):
+        from .services import pulisci_simulazioni
+        pulisci_simulazioni()
         return Response([_simulazione(s) for s in Simulazione.objects.filter(creata_da=request.user)])
 
     def post(self, request):

@@ -135,6 +135,16 @@ def applica(s, oggi=None):
     return s
 
 
+GIORNI_SIMULAZIONE = 30
+
+
+def pulisci_simulazioni():
+    """Le simulazioni salvate si cancellano da sole 30 giorni dopo l'ultimo salvataggio (18/12/2026)."""
+    from .models import Simulazione
+    limite = timezone.now() - datetime.timedelta(days=GIORNI_SIMULAZIONE)
+    return Simulazione.objects.filter(aggiornata_il__lt=limite).delete()[0]
+
+
 def esegui_automatismi_giornalieri(oggi=None):
     """Applica gli spostamenti arrivati alla loro data (una volta al giorno)."""
     oggi = oggi or timezone.localdate()
@@ -149,7 +159,7 @@ def esegui_automatismi_giornalieri(oggi=None):
             fatti += 1
         except Exception:
             logger.exception('Spostamento Matrix %s non applicato', s.id)
-    logger.info('Matrix: %s spostamenti applicati', fatti)
+    logger.info('Matrix: %s spostamenti applicati, %s righe di simulazioni scadute cancellate', fatti, pulisci_simulazioni())
     return fatti
 
 
