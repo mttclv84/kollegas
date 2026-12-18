@@ -10,7 +10,6 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from gwu.pin import controlla_pin
-from gwu.views import ha_destinazioni
 from stores.models import Store, StoreCluster
 from users.models import AuditLog, Role, User
 
@@ -77,8 +76,6 @@ class DatiView(APIView):
             } for s in spostamenti],
             'in_attesa': in_attesa_destinazione(),
             'admin': puo_decidere(request.user),
-            # Chi può proporre la destinazione dei GWU (come in Destinazioni GWU): Admin, sezione, Area Manager.
-            'puo_proporre': ha_destinazioni(request.user),
         })
 
 
@@ -287,32 +284,3 @@ class AccessiView(APIView):
                                 target_repr=str(u), dettaglio=f'Accesso Matrix {"sbloccato" if u.accesso_matrix else "bloccato"}')
         return Response({'accesso': u.accesso_matrix})
 
-
-class DestinazioneGWUView(APIView):
-    """POST /matrix/destinazione/ {utente, negozio|null} — da Matrix si propone (o si toglie) il negozio
-    di destinazione di un GWU RA-TM in attesa: compare subito in Destinazioni GWU. Non conferma nulla:
-    la conferma è solo dell'Admin, con "Salva e blocca" in Destinazioni GWU."""
-    permission_classes = [AccessoMatrix]
-
-    @transaction.atomic
-    def post(self, request):
-        from django.utils import timezone
-        from gwu.destinazioni import gruppo_di
-        from gwu.models import PercorsoGWU
-        from gwu.services import applica_automatismi
-        if not ha_destinazioni(request.user):
-            return Response({'detail': 'Non puoi proporre destinazioni GWU.'}, status=403)
-        voce = next((x for x in in_attesa_destinazione() if str(x['utente']) == str(request.data.get('utente'))), None)
-        if voce is None:
-            return Response({'detail': 'Questa persona non è in attesa di destinazione.'}, status=400)
-        percorso = PercorsoGWU.objects.select_for_update().get(pk=voce['percorso'])
-        gruppo = gruppo_di(percorso, request.user)
-        if gruppo is None or not gruppo['modificabile']:
-            return Response({'detail': 'Le destinazioni di questa edizione non sono modificabili adesso.'}, status=403)
-        negozio_id = request.data.get('negozio')
-        percorso.store_destinazione = get_object_or_404(Store, pk=negozio_id, is_active=True) if negozio_id else None
-        percorso.destinazione_inserita_da = request.user
-        percorso.destinazione_inserita_il = timezone.now()
-        percorso.save(update_fields=['store_destinazione', 'destinazione_inserita_da', 'destinazione_inserita_il', 'updated_at'])
-        applica_automatismi(percorso, autore=request.user)
-        return Response({'utente': percorso.utente_id, 'proposta': percorso.store_destinazione_id})

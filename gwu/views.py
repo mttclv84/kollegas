@@ -686,3 +686,82 @@ class FullListExcelView(APIView):
         from users.audit import log_download
         log_download(request.user, 'Full list GWU RA-TM', 'Full list filtrata (Excel)')
         return excel_percorsi(percorsi_full_list(request.query_params), 'Full_list_GWU_RA-TM')
+
+
+# --- Simulazioni di Matrix dentro Destinazioni GWU (decisione del 18/12/2026) ---
+# La simulazione non cambia nulla da sola. Qui chi lavora sulle destinazioni apre una delle SUE
+# simulazioni, vede scelte e numeri e, se vuole, "Applica le scelte": i GWU RA-TM piazzati nella
+# simulazione ricevono quel negozio come destinazione; gli altri restano in attesa.
+
+def _percorso_da_destinare(utente_id, oggi):
+    for p in (PercorsoGWU.objects.filter(utente_id=utente_id).select_related('store_destinazione')
+              .order_by('-data_nomina')):
+        if da_destinare(p) and not p.in_storico(oggi):
+            return p
+    return None
+
+
+def _scelte_simulazione(sim, user):
+    from matrix.services import RUOLI_MATRIX
+    oggi = timezone.localdate()
+    nomi_ruolo = {nome: k for k, nomi in RUOLI_MATRIX for nome in nomi}
+    gwu, altre = [], []
+    for m in sim.mosse.select_related('utente', 'utente__store', 'negozio_a', 'ruolo_a'):
+        p = _percorso_da_destinare(m.utente_id, oggi)
+        riga = {'utente': m.utente_id, 'cognome': m.utente.cognome, 'nome': m.utente.nome,
+                'da': m.utente.store.nome if m.utente.store_id else '', 'a': m.negozio_a.nome, 'a_id': m.negozio_a_id}
+        if p is None:
+            altre.append({**riga, 'ruolo': nomi_ruolo.get(m.ruolo_a.nome, m.ruolo_a.nome) if m.ruolo_a_id else '',
+                          'data_effettiva': m.data_effettiva})
+            continue
+        gruppo = gruppo_di(p, user, oggi)
+        if gruppo is None:
+            motivo = 'edizione non ancora visibile'
+        elif gruppo['stato'] != 'aperto':
+            motivo = 'edizione già bloccata'
+        elif not gruppo['modificabile']:
+            motivo = 'destinazioni non ancora aperte'
+        else:
+            motivo = ''
+        gwu.append({**riga, 'percorso': p.id, 'edizione': f'{p.edizione} {p.provenienza}', 'ruolo_target': p.ruolo_target,
+                    'attuale': p.store_destinazione.nome if p.store_destinazione_id else '',
+                    'applicabile': not motivo, 'motivo': motivo})
+    negozi = {s.id: s for s in Store.objects.filter(pk__in=[int(k) for k in (sim.ritocchi or {}) if str(k).isdigit()])}
+    numeri = [{'negozio': negozi[int(k)].nome, 'codice': negozi[int(k)].codice_store, 'ruolo': r, 'delta': d}
+              for k, ruoli in (sim.ritocchi or {}).items() if str(k).isdigit() and int(k) in negozi
+              for r, d in ruoli.items() if d]
+    return {'id': sim.id, 'nome': sim.nome, 'aggiornata_il': sim.aggiornata_il, 'gwu': gwu, 'altre': altre, 'numeri': numeri}
+
+
+class SimulazioniDestinazioniView(APIView):
+    """GET /gwu/destinazioni/simulazioni/ — le proprie simulazioni di Matrix con le scelte e i numeri."""
+    permission_classes = [AccessoDestinazioni]
+
+    def get(self, request):
+        from matrix.models import Simulazione
+        return Response([_scelte_simulazione(s, request.user) for s in Simulazione.objects.filter(creata_da=request.user)])
+
+
+class ApplicaSimulazioneView(APIView):
+    """POST /gwu/destinazioni/simulazioni/<id>/applica/ — "Applica le scelte": i GWU RA-TM piazzati nella
+    simulazione ricevono quel negozio come destinazione (solo nelle edizioni ancora modificabili)."""
+    permission_classes = [AccessoDestinazioni]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        from matrix.models import Simulazione
+        sim = get_object_or_404(Simulazione, pk=pk, creata_da=request.user)
+        scelte = _scelte_simulazione(sim, request.user)
+        applicate = []
+        for g in scelte['gwu']:
+            if not g['applicabile']:
+                continue
+            p = PercorsoGWU.objects.select_for_update().get(pk=g['percorso'])
+            p.store_destinazione_id = g['a_id']
+            p.destinazione_inserita_da = request.user
+            p.destinazione_inserita_il = timezone.now()
+            p.save(update_fields=['store_destinazione', 'destinazione_inserita_da', 'destinazione_inserita_il', 'updated_at'])
+            applica_automatismi(p, autore=request.user)
+            applicate.append(f"{g['cognome']} {g['nome']} → {g['a']}")
+        saltate = [f"{g['cognome']} {g['nome']} ({g['motivo']})" for g in scelte['gwu'] if not g['applicabile']]
+        return Response({'applicate': applicate, 'saltate': saltate})

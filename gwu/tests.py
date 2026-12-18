@@ -288,6 +288,29 @@ class BlocchiDestinazioniTest(TestCase):
         self.assertTrue(self.pos.trasferimento_applicato)
         self.assertEqual(self.pos.utente.store_id, b.id)
 
+    def test_applica_scelte_della_simulazione(self):
+        from unittest import mock
+        from matrix.models import MossaSimulazione, Simulazione
+        b = Store.objects.create(nome='Brescia', comune='Brescia', provincia='BS', codice_store='278', email_store='b@s.it')
+        sim = Simulazione.objects.create(nome='Prova', creata_da=self.area_u, ritocchi={str(b.id): {'DM': 1}})
+        MossaSimulazione.objects.create(simulazione=sim, utente=self.pos.utente, negozio_a=b)
+        MossaSimulazione.objects.create(simulazione=sim, utente=self.neg.utente, negozio_a=b)  # negativo: non è un GWU da destinare
+        Simulazione.objects.create(nome='Di un altro', creata_da=self.admin_u)
+        with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 20)):
+            dati = self.area.get('/api/gwu/destinazioni/simulazioni/').json()
+            self.assertEqual([x['nome'] for x in dati], ['Prova'])  # solo le proprie
+            self.assertEqual([(g['cognome'], g['a'], g['applicabile']) for g in dati[0]['gwu']], [('Pos', 'Brescia', True)])
+            self.assertEqual(len(dati[0]['altre']), 1)
+            self.assertEqual(dati[0]['numeri'], [{'negozio': 'Brescia', 'codice': '278', 'ruolo': 'DM', 'delta': 1}])
+            self.pos.refresh_from_db()
+            self.assertIsNone(self.pos.store_destinazione_id)  # la simulazione da sola non cambia nulla
+            r = self.area.post(f'/api/gwu/destinazioni/simulazioni/{sim.id}/applica/')
+            self.assertEqual(r.json()['applicate'], ['Pos X → Brescia'])
+        self.pos.refresh_from_db(); self.attesa.refresh_from_db()
+        self.assertEqual(self.pos.store_destinazione_id, b.id)
+        self.assertIsNone(self.attesa.store_destinazione_id)  # non era nella simulazione: resta in attesa
+        self.assertEqual(self.admin.post(f'/api/gwu/destinazioni/simulazioni/{sim.id}/applica/').status_code, 404)
+
     def test_salva_blocca_e_sblocco(self):
         from unittest import mock
         with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 20)):

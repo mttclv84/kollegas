@@ -11,6 +11,5 @@ urlpatterns = [
     path('matrix/spostamenti/', views.SpostamentiView.as_view()),
     path('matrix/spostamenti/<int:pk>/', views.SpostamentoView.as_view()),
     path('matrix/compleanno/<int:pk>/', views.CompleannoView.as_view()),
-    path('matrix/destinazione/', views.DestinazioneGWUView.as_view()),
     path('matrix/accessi/', views.AccessiView.as_view()),
 ]

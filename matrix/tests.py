@@ -119,16 +119,6 @@ class MatrixTest(TestCase):
         PercorsoGWU.objects.create(utente=self.p, cognome='Rossi', nome='Anna', esito_tm_training='positivo', **lontano)  # finestra non aperta
         dati = self.c(self.area).get('/api/matrix/dati/').json()
         self.assertEqual([(x['utente'], x['ruolo_target'], x['proposta']) for x in dati['in_attesa']], [(u.id, 'TM', None)])
-        self.assertTrue(dati['puo_proporre'])
-
-        # La destinazione scelta in Matrix arriva in Destinazioni GWU come proposta.
-        r = self.c(self.area).post('/api/matrix/destinazione/', {'utente': u.id, 'negozio': self.b.id}, format='json')
-        self.assertEqual(r.status_code, 200, r.content)
-        bianchi.refresh_from_db()
-        self.assertEqual(bianchi.store_destinazione_id, self.b.id)
-        self.assertEqual(self.c(self.area).get('/api/matrix/dati/').json()['in_attesa'][0]['proposta'], self.b.id)
-        self.assertEqual(self.c(self.area).post('/api/matrix/destinazione/', {'utente': v.id, 'negozio': self.b.id},
-                                                format='json').status_code, 400)
         # Bloccata dall'Admin: non è più in attesa.
         BloccoDestinazioni.objects.create(edizione='12.26', provenienza='INT', data_nomina=base['data_nomina'], bloccato_da=self.admin)
         self.assertEqual(self.c(self.area).get('/api/matrix/dati/').json()['in_attesa'], [])
