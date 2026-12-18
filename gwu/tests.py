@@ -307,7 +307,9 @@ class BlocchiDestinazioniTest(TestCase):
             self.assertEqual(len(self.area.get('/api/gwu/destinazioni/simulazioni/', {'chiave': chiave}).json()[0]['gwu']), 1)
             self.pos.refresh_from_db()
             self.assertIsNone(self.pos.store_destinazione_id)  # la simulazione da sola non cambia nulla
-            r = self.area.post(f'/api/gwu/destinazioni/simulazioni/{sim.id}/applica/', {'chiave': chiave}, format='json')
+            r = self.area.post(f'/api/gwu/destinazioni/simulazioni/{sim.id}/applica/', {'chiave': chiave, 'utente': self.attesa.utente_id}, format='json')
+            self.assertEqual(r.json()['applicate'], [])  # "Applica" su una persona che non è nella simulazione
+            r = self.area.post(f'/api/gwu/destinazioni/simulazioni/{sim.id}/applica/', {'chiave': chiave, 'utente': self.pos.utente_id}, format='json')
             self.assertEqual(r.json()['applicate'], ['Pos X → Brescia'])
         self.pos.refresh_from_db(); self.attesa.refresh_from_db()
         self.assertEqual(self.pos.store_destinazione_id, b.id)

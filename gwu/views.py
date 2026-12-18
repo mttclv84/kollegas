@@ -759,6 +759,9 @@ class ApplicaSimulazioneView(APIView):
         sim = get_object_or_404(Simulazione, pk=pk, creata_da=request.user)
         scelte = _scelte_simulazione(sim, request.user, request.data.get('chiave') or None)
         applicate = []
+        solo = request.data.get('utente')  # "Applica" su una sola persona
+        if solo:
+            scelte['gwu'] = [g for g in scelte['gwu'] if str(g['utente']) == str(solo)]
         for g in scelte['gwu']:
             if not g['applicabile']:
                 continue
