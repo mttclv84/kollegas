@@ -342,7 +342,7 @@ class SalvaBloccaView(APIView):
             return Response({'detail': 'Manca la destinazione di: ' + ', '.join(mancanti)},
                             status=status.HTTP_400_BAD_REQUEST)
         BloccoDestinazioni.objects.get_or_create(
-            edizione=gruppo['edizione'], provenienza=gruppo['provenienza'], data_nomina=gruppo['data_nomina'],
+            edizione='', provenienza='', data_nomina=gruppo['data_nomina'],
             defaults={'bloccato_da': request.user})
         return Response({'stato': 'bloccato'})
 
@@ -358,8 +358,7 @@ class SbloccaView(APIView):
         gruppo = trova_gruppo(request.data.get('chiave'), request.user)
         if gruppo is None or not gruppo['puo_sbloccare']:
             raise PermissionDenied('Edizione non bloccata.')
-        BloccoDestinazioni.objects.filter(edizione=gruppo['edizione'], provenienza=gruppo['provenienza'],
-                                          data_nomina=gruppo['data_nomina']).delete()
+        BloccoDestinazioni.objects.filter(data_nomina=gruppo['data_nomina']).delete()
         return Response({'stato': 'aperto'})
 
 
@@ -376,12 +375,11 @@ class ComunicazioneView(APIView):
             raise PermissionDenied('Edizione non trovata.')
         if not gruppo['aperto']:
             raise PermissionDenied('La finestra di valutazione di questa edizione non è ancora aperta.')
-        filtro = dict(edizione=gruppo['edizione'], provenienza=gruppo['provenienza'], data_nomina=gruppo['data_nomina'])
-        esistente = ComunicazioneDestinazioni.objects.filter(**filtro)
+        esistente = ComunicazioneDestinazioni.objects.filter(data_nomina=gruppo['data_nomina'])
         if esistente.exists():
             esistente.delete()
             return Response({'comunicazione': False})
-        ComunicazioneDestinazioni.objects.create(inviata_da=request.user, **filtro)
+        ComunicazioneDestinazioni.objects.create(inviata_da=request.user, edizione='', provenienza='', data_nomina=gruppo['data_nomina'])
         # È la conferma definitiva: se la scadenza del trasferimento è già passata, si applica subito.
         for p in gruppo['persone']:
             applica_automatismi(p, autore=request.user)
@@ -394,9 +392,7 @@ class RichiestaSbloccoView(APIView):
 
     def post(self, request):
         gruppo = trova_gruppo(request.data.get('chiave'), request.user)
-        blocco = BloccoDestinazioni.objects.filter(
-            edizione=gruppo['edizione'], provenienza=gruppo['provenienza'],
-            data_nomina=gruppo['data_nomina']).first() if gruppo else None
+        blocco = BloccoDestinazioni.objects.filter(data_nomina=gruppo['data_nomina']).first() if gruppo else None
         if blocco is None or blocco.stato != 'bloccato':
             raise PermissionDenied('Edizione non bloccata, o sblocco già richiesto.')
         blocco.stato = 'richiesta'

@@ -340,6 +340,18 @@ class BlocchiDestinazioniTest(TestCase):
         self.pos.refresh_from_db()
         self.assertEqual(self.pos.store_consigliato, 'alto')
 
+    def test_edizioni_con_la_stessa_scadenza_insieme(self):
+        from unittest import mock
+        u = User.objects.create_user(email='est@x.it', password='x', cognome='Est', nome='X', store=self.s)
+        PercorsoGWU.objects.create(utente=u, cognome='Est', nome='X', provenienza='EST', edizione='9.26',
+                                   data_start=D(2026, 9, 1), data_nomina=D(2027, 2, 28), esito_ra='positivo',
+                                   esito_tm_training='positivo')
+        with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 20)):
+            gruppi = self.dest.gruppi(self.admin_u)
+            self.assertEqual(len(gruppi), 1)
+            self.assertEqual([(e['edizione'], e['provenienza']) for e in gruppi[0]['edizioni']], [('9.26', 'EST'), ('12.26', 'INT')])
+            self.assertEqual(len(gruppi[0]['persone']), 4)
+
     def test_salva_blocca_e_sblocco(self):
         from unittest import mock
         with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 20)):

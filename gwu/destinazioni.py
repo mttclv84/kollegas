@@ -46,6 +46,9 @@ def gruppi(user, oggi=None):
 
     risultato = []
     for chiave, persone in per_chiave.items():
+        # Più edizioni con la stessa scadenza stanno insieme; dentro, le persone per edizione.
+        persone.sort(key=lambda p: (p.provenienza, p.edizione, p.cognome, p.nome))
+        edizioni = list(dict.fromkeys((p.edizione, p.provenienza) for p in persone))
         primo = persone[0]
         nomina = primo.data_nomina
         visibile_dal = regole.data_visibilita_destinazioni(nomina)
@@ -66,7 +69,8 @@ def gruppi(user, oggi=None):
         else:
             modificabile = aperto_dal <= oggi < scadenza
         risultato.append({
-            'chiave': chiave, 'edizione': primo.edizione, 'provenienza': primo.provenienza,
+            'chiave': chiave, 'edizione': ' + '.join(f'{e} {pr}' for e, pr in edizioni), 'provenienza': '',
+            'edizioni': [{'edizione': e, 'provenienza': pr} for e, pr in edizioni],
             'data_nomina': nomina, 'visibile_dal': visibile_dal, 'aperto_dal': aperto_dal,
             'scadenza_trasferimento': scadenza, 'aperto': oggi >= aperto_dal,
             'modificabile': modificabile,
@@ -88,7 +92,7 @@ def gruppi(user, oggi=None):
             'mancanti': sum(1 for p in persone if da_destinare(p) and not p.store_destinazione_id),
             'persone': persone,
         })
-    risultato.sort(key=lambda g: (g['data_nomina'], g['edizione'], g['provenienza']))
+    risultato.sort(key=lambda g: g['data_nomina'])
     return risultato
 
 

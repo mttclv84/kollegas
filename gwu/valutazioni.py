@@ -49,8 +49,7 @@ def percorsi_del_bp(user):
 
 
 def blocco_di(p):
-    return BloccoDestinazioni.objects.filter(edizione=p.edizione, provenienza=p.provenienza,
-                                             data_nomina=p.data_nomina).first()
+    return BloccoDestinazioni.objects.filter(data_nomina=p.data_nomina).first()
 
 
 def apertura_ra(p):
@@ -105,10 +104,10 @@ class ValutazioneSerializer(serializers.ModelSerializer):
 
 
 def righe(percorsi, oggi):
-    blocchi = {(b.edizione, b.provenienza, b.data_nomina): b for b in BloccoDestinazioni.objects.all()}
+    blocchi = {b.data_nomina: b for b in BloccoDestinazioni.objects.all()}
     dati = []
     for p, riga in zip(percorsi, ValutazioneSerializer(percorsi, many=True).data):
-        riga.update(stato_valutazione(p, oggi, blocchi.get((p.edizione, p.provenienza, p.data_nomina))))
+        riga.update(stato_valutazione(p, oggi, blocchi.get(p.data_nomina)))
         riga['fase'] = p.fase(oggi)
         riga['in_storico'] = p.in_storico(oggi)
         riga['scadenza_trasferimento'] = p.scadenza_trasferimento

@@ -232,7 +232,10 @@ class ComunicazioneDestinazioni(models.Model):
 
 
 def chiave_gruppo(edizione, provenienza, data_nomina):
-    return f'{edizione}|{provenienza}|{data_nomina.isoformat()}'
+    """Le destinazioni si gestiscono per scadenza (decisione del 18/12/2026): tutte le persone con la
+    stessa data di nomina stanno nello stesso gruppo, qualunque sia l'edizione (es. 10.26 INT e 7.26 EST).
+    Blocchi e comunicazioni nuovi si salvano con edizione e provenienza vuote."""
+    return data_nomina.isoformat()
 
 
 class PinAreaRiservata(models.Model):

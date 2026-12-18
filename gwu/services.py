@@ -56,8 +56,7 @@ def _cambia_ruolo(utente, nome_ruolo, data, tipo, descrizione, autore):
 
 def comunicazione_inviata(percorso):
     from .models import ComunicazioneDestinazioni
-    return ComunicazioneDestinazioni.objects.filter(
-        edizione=percorso.edizione, provenienza=percorso.provenienza, data_nomina=percorso.data_nomina).exists()
+    return ComunicazioneDestinazioni.objects.filter(data_nomina=percorso.data_nomina).exists()
 
 
 def applica_automatismi(percorso, oggi=None, autore=None):
