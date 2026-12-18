@@ -28,6 +28,11 @@ class StoreCluster(models.Model):
     department_managers = models.PositiveSmallIntegerField(default=1)
     team_managers = models.PositiveSmallIntegerField(default=1)
     visual_managers = models.PositiveSmallIntegerField(default=1)
+    # Per la simulazione guidata delle destinazioni GWU (18/12/2026): area territoriale e flusso.
+    AREE_TERRITORIALI = [('nord', 'Area Nord'), ('centro_sud', 'Area Centro-Sud')]
+    FLUSSI = [('alto', 'Alto flusso'), ('medio', 'Medio flusso'), ('basso', 'Basso flusso')]
+    area_territoriale = models.CharField(max_length=12, choices=AREE_TERRITORIALI, blank=True)
+    flusso = models.CharField(max_length=6, choices=FLUSSI, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:

@@ -28,6 +28,7 @@ urlpatterns = [
     path('gwu/destinazioni/sblocca/', views.SbloccaView.as_view()),
     path('gwu/destinazioni/comunicazione/', views.ComunicazioneView.as_view()),
     path('gwu/destinazioni/simulazioni/', views.SimulazioniDestinazioniView.as_view()),
+    path('gwu/destinazioni/negozi/', views.NegoziGuidataView.as_view()),
     path('gwu/destinazioni/simulazioni/<int:pk>/applica/', views.ApplicaSimulazioneView.as_view()),
     path('gwu/sblocchi/', views.SblocchiView.as_view()),
     path('gwu/sblocchi/<int:pk>/', views.SblocchiView.as_view()),

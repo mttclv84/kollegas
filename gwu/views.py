@@ -732,7 +732,7 @@ def _scelte_simulazione(sim, user, chiave=None):
                     'attuale': p.store_destinazione.nome if p.store_destinazione_id else '',
                     'applicabile': not motivo, 'motivo': motivo})
     negozi = {s.id: s for s in Store.objects.filter(pk__in=[int(k) for k in (sim.ritocchi or {}) if str(k).isdigit()])}
-    numeri = [{'negozio': negozi[int(k)].nome, 'codice': negozi[int(k)].codice_store, 'ruolo': r, 'delta': d}
+    numeri = [{'negozio_id': int(k), 'negozio': negozi[int(k)].nome, 'codice': negozi[int(k)].codice_store, 'ruolo': r, 'delta': d}
               for k, ruoli in (sim.ritocchi or {}).items() if str(k).isdigit() and int(k) in negozi
               for r, d in ruoli.items() if d]
     return {'id': sim.id, 'nome': sim.nome, 'aggiornata_il': sim.aggiornata_il, 'gwu': gwu, 'altre': altre, 'numeri': numeri}
@@ -774,3 +774,19 @@ class ApplicaSimulazioneView(APIView):
             applicate.append(f"{g['cognome']} {g['nome']} → {g['a']}")
         saltate = [f"{g['cognome']} {g['nome']} ({g['motivo']})" for g in scelte['gwu'] if not g['applicabile']]
         return Response({'applicate': applicate, 'saltate': saltate})
+
+
+
+class NegoziGuidataView(APIView):
+    """GET /gwu/destinazioni/negozi/ — i negozi attivi con area territoriale e flusso (Gestione cluster),
+    per la simulazione guidata."""
+    permission_classes = [AccessoDestinazioni]
+
+    def get(self, request):
+        from stores.models import StoreCluster
+        cluster = {c.store_id: c for c in StoreCluster.objects.all()}
+        return Response([{
+            'id': s.id, 'codice': s.codice_store, 'nome': s.nome,
+            'area_territoriale': getattr(cluster.get(s.id), 'area_territoriale', ''),
+            'flusso': getattr(cluster.get(s.id), 'flusso', ''),
+        } for s in Store.objects.filter(is_active=True)])

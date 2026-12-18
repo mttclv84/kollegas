@@ -5,7 +5,8 @@ from .models import Store, StoreCluster, Area
 class StoreClusterSerializer(serializers.ModelSerializer):
     class Meta:
         model = StoreCluster
-        fields = ['store_managers', 'assistant_managers', 'department_managers', 'team_managers', 'visual_managers', 'updated_at']
+        fields = ['store_managers', 'assistant_managers', 'department_managers', 'team_managers', 'visual_managers',
+                  'area_territoriale', 'flusso', 'updated_at']
         read_only_fields = ['updated_at']
 
 

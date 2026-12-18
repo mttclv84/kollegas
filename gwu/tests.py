@@ -301,7 +301,11 @@ class BlocchiDestinazioniTest(TestCase):
             self.assertEqual([x['nome'] for x in dati], ['Prova'])  # solo le proprie
             self.assertEqual([(g['cognome'], g['a'], g['applicabile']) for g in dati[0]['gwu']], [('Pos', 'Brescia', True)])
             self.assertEqual(len(dati[0]['altre']), 1)
-            self.assertEqual(dati[0]['numeri'], [{'negozio': 'Brescia', 'codice': '278', 'ruolo': 'DM', 'delta': 1}])
+            self.assertEqual(dati[0]['numeri'], [{'negozio_id': b.id, 'negozio': 'Brescia', 'codice': '278', 'ruolo': 'DM', 'delta': 1}])
+            from stores.models import StoreCluster
+            StoreCluster.objects.create(store=b, area_territoriale='nord', flusso='alto')
+            negozi = {n['codice']: n for n in self.area.get('/api/gwu/destinazioni/negozi/').json()}
+            self.assertEqual((negozi['278']['area_territoriale'], negozi['278']['flusso']), ('nord', 'alto'))
             chiave = dati[0]['gwu'][0]['chiave']
             self.assertEqual(self.area.get('/api/gwu/destinazioni/simulazioni/', {'chiave': 'altra'}).json()[0]['gwu'], [])
             self.assertEqual(len(self.area.get('/api/gwu/destinazioni/simulazioni/', {'chiave': chiave}).json()[0]['gwu']), 1)
