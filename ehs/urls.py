@@ -25,6 +25,7 @@ urlpatterns = [
     path('ehs/sessioni/<int:pk>/documenti/', views.EHSDocumentiView.as_view(), name='ehs-documenti'),
     path('ehs/sessioni/<int:pk>/dati-attestato/', views.EHSDatiAttestatoSessioneView.as_view(), name='ehs-dati-attestato-sessione'),
     path('ehs/dati-attestato/', views.EHSDatiAttestatoView.as_view(), name='ehs-dati-attestato'),
+    path('ehs/codice-fiscale/', views.EHSCodiceFiscaleView.as_view(), name='ehs-codice-fiscale'),
     path('ehs/sessioni/<int:pk>/documenti/<int:documento_id>/', views.EHSDocumentiView.as_view(), name='ehs-documento-delete'),
     path('ehs/sessioni/<int:pk>/riapri-sezione/', views.EHSRiapriSezioneView.as_view(), name='ehs-riapri-sezione'),
     path('ehs/sessioni/<int:pk>/sezione-completa/', views.EHSSezioneCompletaView.as_view(), name='ehs-sezione-completa'),

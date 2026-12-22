@@ -97,6 +97,10 @@ class EHSCorsoListCreateView(generics.ListCreateAPIView):
         # ?richiedibili=1: solo i corsi con almeno un fornitore (tendina di 'Nuova Richiesta').
         if self.request.query_params.get('richiedibili'):
             qs = qs.filter(attivo=True, offerte__isnull=False).distinct()
+            # Negozi (22/12/2026): solo i corsi in cui il negozio è nel perimetro di un fornitore principale.
+            if opera_per_negozio(user):
+                negozio = negozio_attivo(user)
+                qs = qs.filter(Q(offerte__secondario=False) & (Q(offerte__tutti_negozi=True) | Q(offerte__negozi=negozio))).distinct()
         return qs
 
     def perform_create(self, serializer):
@@ -578,15 +582,30 @@ class EHSAulaFornitoreView(APIView):
     (nessuna conferma del negozio)."""
     permission_classes = [IsAuthenticated]
 
+    # Admin e Admin EHS (22/12/2026) creano l'aula per conto di un fornitore (?fornitore= / campo fornitore).
+    LIVELLI_PER_CONTO = ('admin', 'admin_ehs')
+
+    def _fornitore(self, request, valore):
+        user = request.user
+        if user.livello_accesso == 'fornitore':
+            return user, None
+        if user.livello_accesso not in self.LIVELLI_PER_CONTO:
+            return None, Response({'detail': 'Solo i fornitori EHS, l\'Admin e l\'Admin EHS possono creare un\'aula.'}, status=403)
+        if not valore:
+            return None, Response({'detail': 'Scegli il fornitore.'}, status=400)
+        return get_object_or_404(User, pk=valore, livello_accesso='fornitore', is_active=True), None
+
     def get(self, request):
-        if request.user.livello_accesso != 'fornitore':
-            return Response({'detail': 'Solo i fornitori EHS possono creare un\'aula.'}, status=403)
-        return Response(services.opzioni_aula_fornitore(request.user))
+        fornitore, errore = self._fornitore(request, request.query_params.get('fornitore'))
+        if errore:
+            return errore
+        return Response(services.opzioni_aula_fornitore(fornitore))
 
     def post(self, request):
         user = request.user
-        if user.livello_accesso != 'fornitore':
-            return Response({'detail': 'Solo i fornitori EHS possono creare un\'aula.'}, status=403)
+        fornitore, errore = self._fornitore(request, request.data.get('fornitore'))
+        if errore:
+            return errore
         d = request.data
         if not d.get('corso') or not d.get('negozio'):
             return Response({'detail': 'Corso e negozio sono obbligatori.'}, status=400)
@@ -594,11 +613,11 @@ class EHSAulaFornitoreView(APIView):
         negozio = get_object_or_404(Store, pk=d.get('negozio'))
         try:
             sessione = services.crea_aula_fornitore(
-                user, corso, negozio, _parse_data(d.get('data')),
+                fornitore, corso, negozio, _parse_data(d.get('data')),
                 d.get('docente_nome'), d.get('docente_telefono'),
                 d.get('partecipanti_min'), d.get('partecipanti_max'),
                 modalita=d.get('modalita') or 'PRESENZA', link_online=d.get('link_online') or '',
-                note=d.get('note') or '',
+                note=d.get('note') or '', operatore=user,
             )
         except TransizioneNonValida as e:
             return Response({'detail': str(e)}, status=400)
@@ -1132,7 +1151,7 @@ class EHSCercaFormazioniView(APIView):
             qs = qs.filter(data_confermata__date__gte=p['dal'])
         if p.get('al'):
             qs = qs.filter(data_confermata__date__lte=p['al'])
-        if p.get('modalita') in ('PRESENZA', 'ONLINE'):
+        if p.get('modalita') in ('PRESENZA', 'ONLINE', 'ELEARNING'):
             qs = qs.filter(modalita=p['modalita'])
         risultato = []
         for s in qs:
@@ -1364,21 +1383,82 @@ class EHSDatiAttestatoSessioneView(BaseEHSSessioneActionView):
 
     def get(self, request, pk):
         from users.audit import log_download
-        from .dati_attestato import decifra
+        from .dati_attestato import COLONNE, decifra, riga, tipo_dati
         sessione = self.get_sessione_visibile(request, pk)
         u = request.user
         fornitore = u.livello_accesso == 'fornitore' and sessione.fornitore_id == u.id
         if not (fornitore or u.livello_accesso in ('admin', 'admin_ehs')):
             return Response({'detail': "I dati per gli attestati li vedono solo il fornitore dell'aula, l'Admin e l'Admin EHS."},
                             status=403)
+        tipo = tipo_dati(sessione.modalita)
         righe = []
-        for p in sessione.partecipanti.select_related('utente', 'dati_attestato').order_by('utente__cognome', 'utente__nome'):
+        for p in (sessione.partecipanti.select_related('utente__ruolo', 'dati_attestato')
+                  .prefetch_related('utente__ehs_mansioni').order_by('utente__cognome', 'utente__nome')):
             dati = getattr(p, 'dati_attestato', None)
+            dati = decifra(dati.dati) if dati else None
             righe.append({'partecipante': p.id, 'cognome': p.utente.cognome, 'nome': p.utente.nome, 'presente': p.presente,
-                          'dati': decifra(dati.dati) if dati else None})
-        log_download(request.user, 'Dati attestati EHS', f'Aula {sessione.id} — {sessione.corso.nome}', target_id=sessione.id)
-        return Response({'stato': sessione.stato, 'partecipanti': righe,
+                          'dati': dati, 'valori': riga(p, sessione.modalita, dati) if dati else None})
+        formato = request.query_params.get('formato')
+        log_download(request.user, 'Dati attestati EHS' + (f' ({formato.upper()})' if formato else ''),
+                     f'Aula {sessione.id} — {sessione.corso.nome}', target_id=sessione.id)
+        if formato in ('csv', 'xlsx'):
+            # Solo chi ha i dati e non è assente ad aula chiusa: l'elenco che serve al fornitore.
+            valori = [r['valori'] for r in righe if r['valori'] and not (sessione.stato == 'COMPLETATA' and not r['presente'])]
+            return _file_dati_attestato(sessione, COLONNE[tipo], valori, formato)
+        return Response({'stato': sessione.stato, 'modalita': sessione.modalita, 'tipo': tipo, 'colonne': COLONNE[tipo],
+                         'partecipanti': righe,
                          'cancellati': sessione.stato == 'COMPLETATA' and bool(sessione.attestati_caricati_il)})
+
+
+def _file_dati_attestato(sessione, colonne, righe, formato):
+    import csv
+    import io
+    from django.http import HttpResponse
+    nome = f"dati_iscritti_{sessione.corso.nome}_{timezone.localtime(sessione.data_confermata or timezone.now()):%Y%m%d}"
+    nome = ''.join(c if c.isalnum() or c in '-_' else '_' for c in nome)
+    if formato == 'csv':
+        buffer = io.StringIO()
+        # Punto e virgola: così Excel in italiano apre il file già diviso in colonne.
+        scrittore = csv.writer(buffer, delimiter=';')
+        scrittore.writerow(colonne)
+        scrittore.writerows(righe)
+        risposta = HttpResponse('\ufeff' + buffer.getvalue(), content_type='text/csv; charset=utf-8')
+        risposta['Content-Disposition'] = f'attachment; filename="{nome}.csv"'
+        return risposta
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Iscritti'
+    ws.append(colonne)
+    for cella in ws[1]:
+        cella.font = Font(bold=True)
+    for r in righe:
+        ws.append(r)
+    for i, titolo in enumerate(colonne, start=1):
+        larghezza = max([len(str(titolo))] + [len(str(r[i - 1])) for r in righe])
+        ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = min(larghezza + 2, 45)
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    risposta = HttpResponse(buffer.getvalue(),
+                            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    risposta['Content-Disposition'] = f'attachment; filename="{nome}.xlsx"'
+    return risposta
+
+
+class EHSCodiceFiscaleView(APIView):
+    """POST /ehs/codice-fiscale/ {codice_fiscale} — sesso, data, comune e provincia di nascita ricavati
+    dal codice fiscale, per precompilare l'overlay d'iscrizione. Non salva nulla e non va nel registro."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from .dati_attestato import da_codice_fiscale
+        if request.user.livello_accesso not in ('store', 'pc', 'pcbp', 'admin', 'admin_ehs'):
+            return Response({'detail': 'Non autorizzato.'}, status=403)
+        ricavati = da_codice_fiscale(request.data.get('codice_fiscale'))
+        if not ricavati:
+            return Response({'detail': 'Codice fiscale non valido: controllalo.'}, status=400)
+        return Response(ricavati)
 
 
 class EHSDatiAttestatoView(APIView):
@@ -1389,10 +1469,15 @@ class EHSDatiAttestatoView(APIView):
 
     def get(self, request):
         evento = get_object_or_404(Evento, pk=request.query_params.get('evento'), is_ehs=True)
+        from .dati_attestato import completi, decifra, tipo_dati
         from .models import EHSDatiAttestato
-        con_dati = EHSDatiAttestato.objects.filter(partecipante__sessione__calendario_evento=evento) \
-            .values_list('partecipante__utente_id', flat=True)
-        return Response({'con_dati': list(con_dati)})
+        sessione = getattr(evento, 'ehs_sessione', None)
+        modalita = sessione.modalita if sessione else 'PRESENZA'
+        # Conta solo chi ha i dati giusti per la modalità attuale (un'aula può passare da presenza a e-learning).
+        con_dati = [d.partecipante.utente_id for d in
+                    EHSDatiAttestato.objects.filter(partecipante__sessione__calendario_evento=evento).select_related('partecipante')
+                    if completi(decifra(d.dati), modalita)]
+        return Response({'con_dati': con_dati, 'modalita': modalita, 'tipo': tipo_dati(modalita)})
 
     def put(self, request):
         from .dati_attestato import partecipante_di, salva, valida
@@ -1410,7 +1495,7 @@ class EHSDatiAttestatoView(APIView):
         sessione = partecipante.sessione
         if sessione.attestati_caricati_il or (sessione.stato == 'COMPLETATA' and not partecipante.presente):
             return Response({'detail': "Gli attestati di quest'aula sono già chiusi: i dati non servono più."}, status=400)
-        dati, errore = valida(request.data.get('dati_attestato'))
+        dati, errore = valida(request.data.get('dati_attestato'), sessione.modalita)
         if errore:
             return Response({'detail': errore}, status=400)
         salva(partecipante, dati, u)

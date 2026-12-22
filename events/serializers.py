@@ -64,6 +64,7 @@ class EventoListSerializer(serializers.ModelSerializer):
     giornate_totali = serializers.SerializerMethodField()
     puo_modificare = serializers.SerializerMethodField()
     created_by_nome = serializers.SerializerMethodField()
+    location_breve = serializers.SerializerMethodField()
 
     class Meta:
         model = Evento
@@ -71,7 +72,7 @@ class EventoListSerializer(serializers.ModelSerializer):
             'id', 'data', 'ora_inizio', 'ora_fine', 'ore_totali', 'puo_modificare', 'created_by_nome', 'created_at',
             'attivita', 'attivita_nome', 'attivita_tipologia',
             'host', 'host_nome', 'host_tipo',
-            'location_store', 'location_esterna', 'location_display',
+            'location_store', 'location_esterna', 'location_display', 'location_breve',
             'max_partecipanti', 'modalita_partecipazione',
             'iscritti_count', 'posti_disponibili', 'presenze_complete',
             'is_ehs', 'ehs_corso_nome', 'ehs_negozio_codice',
@@ -88,6 +89,12 @@ class EventoListSerializer(serializers.ModelSerializer):
 
     def get_created_by_nome(self, obj):
         return obj.created_by.nome_completo if obj.created_by_id else ''
+
+    def get_location_breve(self, obj):
+        # Striscia del calendario (22/12/2026): nome del negozio senza il comune, o la location esterna.
+        if obj.location_store_id:
+            return obj.location_store.nome
+        return obj.location_esterna or ''
 
     def get_giornata(self, obj):
         ids = giornate_edizione(self, obj)

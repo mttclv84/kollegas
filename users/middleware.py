@@ -15,8 +15,10 @@ TIPI = {
 }
 AZIONI = {'POST': 'crea', 'PUT': 'modifica', 'PATCH': 'modifica', 'DELETE': 'elimina'}
 # Richieste che non sono azioni dell'utente (lettura notifiche, rinnovo del token).
-ESCLUSI = re.compile(r'notifiche|/auth/|/avvisi?/')
-CAMPI_NASCOSTI = re.compile(r'password|token|pin|conferma', re.I)
+# /ehs/codice-fiscale/ è solo una lettura (dati ricavati dal codice fiscale, nulla viene salvato).
+ESCLUSI = re.compile(r'notifiche|/auth/|/avvisi?/|/ehs/codice-fiscale/')
+# dati_attestato e codice_fiscale: dati personali per gli attestati EHS, mai nel registro (22/12/2026).
+CAMPI_NASCOSTI = re.compile(r'password|token|pin|conferma|dati_attestato|codice_fiscale', re.I)
 NOMI = ('nome_completo', 'attivita_nome', 'corso_nome', 'fornitore_ragione_sociale', 'nome', 'descrizione')
 
 

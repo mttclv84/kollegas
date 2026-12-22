@@ -43,6 +43,11 @@ SEZIONI_DOCUMENTI = ('presenze', 'attestati')
 # (chiusura in qualunque giorno, presenze modificabili anche dopo, partecipanti
 # aggiunti o tolti anche ad aula completata).
 GIORNI_CHIUSURA_DOPO_AULA = 1
+# E-learning (22/12/2026): il fornitore chiude l'aula entro 60 giorni dalla data.
+GIORNI_CHIUSURA_ELEARNING = 60
+MODALITA = ('PRESENZA', 'ONLINE', 'ELEARNING')
+# Modalità senza minimo di partecipanti (nessun avviso, nessun annullamento automatico).
+MODALITA_SENZA_MINIMO = ('ONLINE', 'ELEARNING')
 RUOLI_SENZA_LIMITI = ('admin', 'admin_ehs')
 
 
@@ -57,13 +62,17 @@ def giorno_aula(sessione):
 
 def chiusura_consentita(sessione, utente):
     """Il fornitore (e HO) chiude l'aula dal giorno di svolgimento fino al giorno
-    successivo; Admin e Admin EHS in qualunque momento."""
+    successivo (e-learning: fino a 60 giorni dopo); Admin e Admin EHS in qualunque momento."""
     if senza_limiti(utente):
         return True
     giorno = giorno_aula(sessione)
     if giorno is None:
         return False
-    return giorno <= timezone.localdate() <= giorno + timedelta(days=GIORNI_CHIUSURA_DOPO_AULA)
+    return giorno <= timezone.localdate() <= giorno + timedelta(days=giorni_chiusura(sessione))
+
+
+def giorni_chiusura(sessione):
+    return GIORNI_CHIUSURA_ELEARNING if sessione.modalita == 'ELEARNING' else GIORNI_CHIUSURA_DOPO_AULA
 
 
 class TransizioneNonValida(Exception):
@@ -182,7 +191,7 @@ def crea_richiesta(store_user, corso, negozio, contatto_negozio_nome, contatto_n
                     modalita='PRESENZA', eccezionale=False, motivazione_eccezione=''):
     if store_user.livello_accesso not in RUOLI_STORE:
         raise TransizioneNonValida('Solo uno Store (o Admin/HO) può creare una richiesta EHS.')
-    if modalita not in ('PRESENZA', 'ONLINE'):
+    if modalita not in MODALITA:
         raise TransizioneNonValida('Modalità non valida.')
     _valida_mezzora(data_suggerita_store, 'Data suggerita')
 
@@ -402,7 +411,7 @@ def decidi_eccezione(sessione, admin, approva, nota=''):
 def minimo_partecipanti(sessione):
     # Le formazioni online si svolgono a prescindere dal numero di iscritti: nessun
     # minimo, quindi nessun avviso e nessun annullamento automatico.
-    if sessione.modalita == 'ONLINE':
+    if sessione.modalita in MODALITA_SENZA_MINIMO:
         return 0
     return max(PARTECIPANTI_MINIMI, sessione.partecipanti_min or 0)
 
@@ -449,12 +458,12 @@ def proponi_data(sessione, fornitore, data_proposta, docente_nome, docente_telef
         raise TransizioneNonValida(f'Non è possibile proporre una data dallo stato {sessione.stato}.')
     if not docente_nome or not docente_telefono:
         raise TransizioneNonValida('Nome del docente e telefono (docente o ente) sono obbligatori.')
-    online = (modalita or sessione.modalita) == 'ONLINE'
+    online = (modalita or sessione.modalita) in MODALITA_SENZA_MINIMO
     sessione.partecipanti_min, sessione.partecipanti_max = _valida_min_max(partecipanti_min, partecipanti_max, online)
     _valida_mezzora(data_proposta, 'Data proposta')
     if modalita is not None:
-        if modalita not in ('PRESENZA', 'ONLINE'):
-            raise TransizioneNonValida('Indica se la formazione sarà in presenza o online.')
+        if modalita not in MODALITA:
+            raise TransizioneNonValida('Indica se la formazione sarà in presenza, online o e-learning.')
         sessione.modalita = modalita
     if link_online is not None:
         sessione.link_online = link_online
@@ -521,7 +530,7 @@ def _crea_evento_calendario(sessione):
     con_pausa = fine + timedelta(hours=1)
     if con_pausa.date() == inizio.date() and copre_pausa_pranzo(inizio.time(), fine.time()):
         fine = con_pausa
-    online = sessione.modalita == 'ONLINE'
+    online = sessione.modalita in MODALITA_SENZA_MINIMO
 
     evento = Evento.objects.create(
         data=inizio.date(),
@@ -534,7 +543,7 @@ def _crea_evento_calendario(sessione):
         created_by=sessione.fornitore,
         modalita_partecipazione=ModalitaPartecipazione.ONLINE if online else ModalitaPartecipazione.PRESENZA,
         is_ehs=True,
-        ehs_luogo='Online' if online else (sessione.negozio.indirizzo or sessione.negozio.nome),
+        ehs_luogo=sessione.get_modalita_display() if online else (sessione.negozio.indirizzo or sessione.negozio.nome),
     )
     sessione.calendario_evento = evento
     sessione.save(update_fields=['calendario_evento'])
@@ -608,8 +617,8 @@ def aggiorna_link_online(sessione, utente, link):
     ancora da svolgere; se la sessione è già confermata lo store riceve il nuovo link."""
     if utente.livello_accesso not in RUOLI_FORNITORE:
         raise TransizioneNonValida('Solo il Fornitore (o Admin/HO) può modificare il link della call.')
-    if sessione.modalita != 'ONLINE':
-        raise TransizioneNonValida('La sessione non è in modalità online.')
+    if sessione.modalita not in MODALITA_SENZA_MINIMO:
+        raise TransizioneNonValida('La sessione non è in modalità online o e-learning.')
     if sessione.stato in ('COMPLETATA', 'ANNULLATA', 'RIFIUTATA'):
         raise TransizioneNonValida(f'Non è possibile modificare il link dallo stato {sessione.stato}.')
     if not link:
@@ -798,9 +807,10 @@ def chiudi_aula(sessione, presenze, files=None, utente_fornitore=None, assenze_m
         if giorno and timezone.localdate() < giorno:
             raise TransizioneNonValida(
                 f"L'aula si può chiudere dal giorno della formazione ({giorno.strftime('%d/%m/%Y')}).")
+        termine = ('60 giorni dalla data della formazione' if sessione.modalita == 'ELEARNING'
+                   else 'giorno della formazione e giorno successivo')
         raise TransizioneNonValida(
-            "Termine per comunicare presenti e assenti scaduto (giorno della formazione e giorno "
-            "successivo). Contatta l'EHS Admin.")
+            f"Termine per comunicare presenti e assenti scaduto ({termine}). Contatta l'EHS Admin.")
 
     with transaction.atomic():
         now = timezone.now()
@@ -1040,15 +1050,20 @@ def segna_attestati_caricati(sessione, utente):
 # --- Aula creata direttamente dal fornitore ---------------------------------------
 
 def crea_aula_fornitore(fornitore, corso, negozio, data, docente_nome, docente_telefono,
-                        partecipanti_min, partecipanti_max, modalita='PRESENZA', link_online='', note=''):
+                        partecipanti_min, partecipanti_max, modalita='PRESENZA', link_online='', note='',
+                        operatore=None):
     """Il fornitore crea in autonomia un'aula sul calendario EHS per un corso che eroga
     al negozio: nessun passaggio di richiesta/proposta, l'aula è subito CONFERMATA e
     visibile sul calendario, senza attendere la conferma del negozio. Da qui in poi
     vale la gestione normale (iscrizioni, minimo partecipanti, cancellazioni, chiusura)."""
     from .models import EHSSessione
 
+    # Admin e Admin EHS possono crearla per conto del fornitore (22/12/2026).
+    operatore = operatore or fornitore
     if fornitore.livello_accesso != 'fornitore':
-        raise TransizioneNonValida("Solo un Fornitore EHS può creare un'aula in autonomia.")
+        raise TransizioneNonValida("Scegli il fornitore EHS che terrà l'aula.")
+    if operatore != fornitore and operatore.livello_accesso not in RUOLI_SENZA_LIMITI:
+        raise TransizioneNonValida("Solo il fornitore, l'Admin e l'Admin EHS possono creare un'aula.")
     if not corso.attivo:
         raise TransizioneNonValida('Corso non attivo.')
     if not fornitori_idonei(corso, negozio).filter(pk=fornitore.pk).exists():
@@ -1061,17 +1076,17 @@ def crea_aula_fornitore(fornitore, corso, negozio, data, docente_nome, docente_t
     docente_nome, docente_telefono = (docente_nome or '').strip(), (docente_telefono or '').strip()
     if not docente_nome or not docente_telefono:
         raise TransizioneNonValida('Nome del docente e telefono (docente o ente) sono obbligatori.')
-    minimo, massimo = _valida_min_max(partecipanti_min, partecipanti_max, modalita == 'ONLINE')
-    if modalita not in ('PRESENZA', 'ONLINE'):
-        raise TransizioneNonValida('Indica se la formazione sarà in presenza o online.')
+    minimo, massimo = _valida_min_max(partecipanti_min, partecipanti_max, modalita in MODALITA_SENZA_MINIMO)
+    if modalita not in MODALITA:
+        raise TransizioneNonValida('Indica se la formazione sarà in presenza, online o e-learning.')
     link_online = (link_online or '').strip()
     if modalita == 'ONLINE' and not link_online:
         raise TransizioneNonValida('Per una formazione online il link alla call è obbligatorio.')
 
     with transaction.atomic():
         sessione = EHSSessione.objects.create(
-            corso=corso, negozio=negozio, creata_da=fornitore, fornitore=fornitore,
-            stato='CONFERMATA', modalita=modalita, link_online=link_online if modalita == 'ONLINE' else '',
+            corso=corso, negozio=negozio, creata_da=operatore, fornitore=fornitore,
+            stato='CONFERMATA', modalita=modalita, link_online=link_online if modalita in MODALITA_SENZA_MINIMO else '',
             durata_ore=corso.durata_ore,
             data_proposta=data, data_confermata=data,
             docente_nome=docente_nome, docente_telefono=docente_telefono,
@@ -1079,8 +1094,8 @@ def crea_aula_fornitore(fornitore, corso, negozio, data, docente_nome, docente_t
             partecipanti_min=minimo, partecipanti_max=massimo, note=note or '',
         )
         _crea_evento_calendario(sessione)
-        _log(sessione, '', 'CONFERMATA', fornitore,
-             f'Aula creata dal fornitore e confermata sul calendario — docente: {docente_nome} — '
+        _log(sessione, '', 'CONFERMATA', operatore,
+             f'Aula creata {"dal fornitore" if operatore == fornitore else f"da {operatore.nome_completo} per il fornitore"} e confermata sul calendario — docente: {docente_nome} — '
              f'partecipanti min {minimo}, max {massimo}')
         corpo = (f"Il fornitore {_nome_fornitore(fornitore)} ha programmato un'aula per il tuo negozio.\n\n"
                  f'Corso: {corso.nome}\nData: {_fmt(data)}\nDocente: {docente_nome}\n'
@@ -1220,7 +1235,7 @@ def controlla_minimo_partecipanti(adesso=None):
     oggi = timezone.localtime(adesso).date()
     avvisate = annullate = 0
     sessioni = (EHSSessione.objects.filter(stato='CONFERMATA', data_confermata__gt=adesso)
-                .exclude(modalita='ONLINE')  # online: nessun minimo
+                .exclude(modalita__in=MODALITA_SENZA_MINIMO)  # online ed e-learning: nessun minimo
                 .select_related('corso', 'negozio', 'fornitore', 'calendario_evento'))
     for sessione in sessioni:
         iscritti = sessione.partecipanti.count()

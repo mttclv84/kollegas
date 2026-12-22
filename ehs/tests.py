@@ -92,14 +92,14 @@ class EHSFlussiTest(TestCase):
         url = f'/api/ehs/sessioni/{sessione.id}/dati-attestato/'
         self.assertEqual(self._client(self.store_user).get(url).status_code, 403)
         # Admin EHS sì (17/12/2026), un altro fornitore no
-        self.assertEqual(self._client(self.admin_ehs).get(url).json()['partecipanti'][0]['dati']['luogo_nascita'], 'Roma')
+        self.assertEqual(self._client(self.admin_ehs).get(url).json()['partecipanti'][0]['dati']['comune_nascita'], 'Roma')
         altro = User.objects.create_user(email='altro@forn.it', password='x', cognome='Al', nome='Tro', livello_accesso='fornitore')
         self.assertEqual(self._client(altro).get(url).status_code, 404)
         d = self._client(self.f_rete).get(url).json()
         self.assertEqual(d['partecipanti'][0]['dati']['codice_fiscale'], 'RSSMRA80A01H501U')
         # lo store sa solo che ci sono, senza i valori
         stato = self._client(self.store_user).get('/api/ehs/dati-attestato/', {'evento': sessione.calendario_evento_id}).json()
-        self.assertEqual(stato, {'con_dati': [self.collaboratore.id]})
+        self.assertEqual(stato, {'con_dati': [self.collaboratore.id], 'modalita': 'PRESENZA', 'tipo': 'PRESENZA'})
 
     def test_dati_attestato_cancellati_assenti_attestati_e_45_giorni(self):
         from .dati_attestato import pulizia_scaduti, salva
@@ -122,6 +122,110 @@ class EHSFlussiTest(TestCase):
         salva(p, {'codice_fiscale': 'RSSMRA80A01H501U', 'data_nascita': '1980-01-01', 'luogo_nascita': 'Roma'}, None)
         EHSSessione.objects.filter(pk=sessione.pk).update(data_chiusura=timezone.now() - timedelta(days=46))
         self.assertEqual(pulizia_scaduti(), 1)
+
+    # --- 22/12/2026: dati per modalità, e-learning, tendina corsi, aule dell'Admin EHS ---
+
+    def _aula_elearning(self, giorni=10):
+        return services.crea_aula_fornitore(self.f_rete, self.corso, self.negozio, _prossima_mezzora(giorni),
+                                            'Docente', '333', None, 20, modalita='ELEARNING')
+
+    def test_dati_ricavati_dal_codice_fiscale(self):
+        from .dati_attestato import carattere_controllo_ok, da_codice_fiscale, valida
+        d = da_codice_fiscale('RSSMRA80A01H501U')
+        self.assertEqual((d['sesso'], d['data_nascita'], d['comune_nascita'], d['provincia_nascita']),
+                         ('M', '1980-01-01', 'Roma', 'RM'))
+        # donna nata a Milano il 15/03/1992: giorno + 40
+        base = 'BNCLRA92C55F205'
+        cf = next(base + c for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' if carattere_controllo_ok(base + c))
+        d = da_codice_fiscale(cf)
+        self.assertEqual((d['sesso'], d['data_nascita'], d['comune_nascita'], d['provincia_nascita']),
+                         ('F', '1992-03-15', 'Milano', 'MI'))
+        # nato all'estero: provincia EE, lo Stato va indicato a mano
+        base = 'RSSMRA80A01Z404'
+        cf = next(base + c for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' if carattere_controllo_ok(base + c))
+        self.assertEqual(valida({'codice_fiscale': cf})[1], "Indica il comune di nascita (per chi è nato all'estero, lo Stato).")
+        dati, errore = valida({'codice_fiscale': cf, 'comune_nascita': 'Stati Uniti'})
+        self.assertIsNone(errore)
+        self.assertEqual((dati['comune_nascita'], dati['provincia_nascita']), ('Stati Uniti', 'EE'))
+        # anteprima dall'overlay: nessun salvataggio e nessuna riga nel registro
+        from users.models import AuditLog
+        r = self._client(self.store_user).post('/api/ehs/codice-fiscale/', {'codice_fiscale': 'RSSMRA80A01H501U'}, format='json')
+        self.assertEqual(r.json()['comune_nascita'], 'Roma')
+        self.assertFalse(AuditLog.objects.filter(dettaglio__icontains='RSSMRA').exists())
+
+    def test_export_presenza_ordine_colonne(self):
+        sessione = self._conferma(self._crea(), giorni=10)
+        self.assertEqual(self._iscrivi_con_dati(sessione, {'codice_fiscale': 'RSSMRA80A01H501U'}).status_code, 201)
+        url = f'/api/ehs/sessioni/{sessione.id}/dati-attestato/'
+        r = self._client(self.f_rete).get(url, {'formato': 'csv'})
+        righe = r.content.decode('utf-8-sig').splitlines()
+        self.assertEqual(righe[0], 'Società;Nome;Cognome;Sesso;Data di nascita;Comune di nascita;'
+                                   'Sigla provincia di nascita;Codice fiscale;Ruolo')
+        self.assertEqual(righe[1], 'PRIMARK;Mario;Rossi;M;01/01/1980;Roma;RM;RSSMRA80A01H501U;')
+        r = self._client(self.f_rete).get(url, {'formato': 'xlsx'})
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.content.startswith(b'PK'))
+        self.assertEqual(self._client(self.store_user).get(url, {'formato': 'csv'}).status_code, 403)
+        # i dati del 17/12 (solo luogo di nascita) escono comunque completi
+        from .dati_attestato import salva
+        salva(EHSPartecipante.objects.get(sessione=sessione), self.DATI | {'codice_fiscale': 'RSSMRA80A01H501U'}, None)
+        righe = self._client(self.f_rete).get(url, {'formato': 'csv'}).content.decode('utf-8-sig').splitlines()
+        self.assertEqual(righe[1], 'PRIMARK;Mario;Rossi;M;01/01/1980;Roma;RM;RSSMRA80A01H501U;')
+
+    def test_elearning_dati_email_e_chiusura_60_giorni(self):
+        sessione = self._aula_elearning()
+        self.assertEqual(services.minimo_partecipanti(sessione), 0)
+        r = self._iscrivi_con_dati(sessione, {'codice_fiscale': 'RSSMRA80A01H501U'})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self._iscrivi_con_dati(sessione, {'email': 'mario@kollegas.it'}).status_code, 400)
+        self.assertEqual(self._iscrivi_con_dati(sessione, {'email': 'Mario.Rossi@Gmail.com'}).status_code, 201)
+        righe = self._client(self.f_rete).get(f'/api/ehs/sessioni/{sessione.id}/dati-attestato/',
+                                              {'formato': 'csv'}).content.decode('utf-8-sig').splitlines()
+        self.assertEqual(righe, ['Nome;Cognome;Email;Mansione;Codice ATECO;Società',
+                                 'Mario;Rossi;mario.rossi@gmail.com;;47.71.10;PRIMARK'])
+        # chiusura: fino a 60 giorni dopo la data dell'aula
+        sessione = self._a_oggi(sessione, giorni=-59)
+        self.assertTrue(services.chiusura_consentita(sessione, self.f_rete))
+        sessione = self._a_oggi(sessione, giorni=-61)
+        self.assertFalse(services.chiusura_consentita(sessione, self.f_rete))
+        # in presenza resta il giorno stesso o il giorno dopo
+        EHSSessione.objects.filter(pk=sessione.pk).update(modalita='PRESENZA')
+        sessione = self._a_oggi(sessione, giorni=-2)
+        self.assertFalse(services.chiusura_consentita(sessione, self.f_rete))
+
+    def test_tendina_corsi_negozio_solo_fornitori_principali(self):
+        solo_altro = EHSCorso.objects.create(codice='EHS0002', nome='Carrelli', durata_ore=2)
+        o = EHSOffertaCorso.objects.create(corso=solo_altro, fornitore=self.f_rete, tutti_negozi=False)
+        o.negozi.set([self.altro_negozio])
+        secondario = EHSCorso.objects.create(codice='EHS0003', nome='Preposti', durata_ore=2)
+        EHSOffertaCorso.objects.create(corso=secondario, fornitore=self.f_fuori, tutti_negozi=True, secondario=True)
+        nomi = [c['nome'] for c in self._client(self.store_user).get('/api/ehs/corsi/', {'richiedibili': 1}).json()]
+        self.assertEqual(nomi, ['Antincendio'])
+        # l'Admin EHS continua a vederli tutti
+        nomi = [c['nome'] for c in self._client(self.admin_ehs).get('/api/ehs/corsi/', {'richiedibili': 1}).json()]
+        self.assertEqual(sorted(nomi), ['Antincendio', 'Carrelli', 'Preposti'])
+
+    def test_admin_ehs_crea_aula_per_il_fornitore(self):
+        c = self._client(self.admin_ehs)
+        self.assertEqual(c.get('/api/ehs/aula-fornitore/').status_code, 400)
+        opzioni = c.get('/api/ehs/aula-fornitore/', {'fornitore': self.f_rete.id}).json()
+        self.assertEqual(opzioni[0]['corso_nome'], 'Antincendio')
+        corpo = {'fornitore': self.f_rete.id, 'corso': self.corso.id, 'negozio': self.negozio.id,
+                 'data': _prossima_mezzora(10).isoformat(), 'docente_nome': 'Doc', 'docente_telefono': '333',
+                 'partecipanti_min': 3, 'partecipanti_max': 10, 'modalita': 'PRESENZA'}
+        r = c.post('/api/ehs/aula-fornitore/', corpo, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
+        sessione = EHSSessione.objects.get(pk=r.json()['id'])
+        self.assertEqual((sessione.fornitore, sessione.creata_da, sessione.stato), (self.f_rete, self.admin_ehs, 'CONFERMATA'))
+        self.assertEqual(self._client(self.store_user).post('/api/ehs/aula-fornitore/', corpo, format='json').status_code, 403)
+        # aperta a tutti: un negozio diverso iscrive le sue persone
+        store_rm = User.objects.create_user(email='rm@x.it', password='x', cognome='S', nome='Rm',
+                                            livello_accesso='store', store=self.altro_negozio)
+        persona_rm = User.objects.create_user(email='p@x.it', password='x', cognome='Verdi', nome='Anna', store=self.altro_negozio)
+        r = self._client(store_rm).post('/api/iscrizioni/', {
+            'evento': sessione.calendario_evento_id, 'user': persona_rm.id, 'stato': 'iscritto',
+            'dati_attestato': {'codice_fiscale': 'RSSMRA80A01H501U'}}, format='json')
+        self.assertEqual(r.status_code, 201, r.content)
 
     def test_area_vede_calendario_e_sessioni_senza_azioni(self):
         from rest_framework_simplejwt.tokens import RefreshToken

@@ -90,6 +90,8 @@ class EHSSessione(models.Model):
     MODALITA_CHOICES = [
         ('PRESENZA', 'In presenza'),
         ('ONLINE', 'Online'),
+        # E-learning (22/12/2026): nessun minimo, chiusura entro 60 giorni, dati diversi per l'iscrizione.
+        ('ELEARNING', 'E-learning'),
     ]
 
     corso = models.ForeignKey(EHSCorso, on_delete=models.PROTECT, related_name='sessioni')
