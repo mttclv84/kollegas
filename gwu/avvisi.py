@@ -42,6 +42,11 @@ def _invia(titolo, testo, autore=None, scade_il=None, link_admin=LINK['admin']):
     return avvisi
 
 
+def _da_valutare(qs):
+    """Chi entra nelle persone da valutare: in corso e con il profilo Kollegas attivo (23/12/2026)."""
+    return _in_corso(qs).filter(utente__isnull=False, utente__is_active=True)
+
+
 def _in_corso(qs):
     return qs.exclude(esito_tm_training__in=ESITI_USCITI).exclude(esito_ra__in=ESITI_USCITI)
 
@@ -62,13 +67,13 @@ def avvisa_finestre(oggi):
     # Valutazione finale e destinazioni: per data di nomina.
     da = finestra[0] + datetime.timedelta(days=regole.GIORNI_APERTURA_DESTINAZIONI)
     a = oggi + datetime.timedelta(days=regole.GIORNI_APERTURA_DESTINAZIONI)
-    nomine = sorted(set(_in_corso(PercorsoGWU.objects.filter(data_nomina__gte=da, data_nomina__lte=a))
+    nomine = sorted(set(_da_valutare(PercorsoGWU.objects.filter(data_nomina__gte=da, data_nomina__lte=a))
                         .values_list('data_nomina', flat=True)))
     for nomina in nomine:
         with transaction.atomic():
             if _gia_inviato('finale', nomina):
                 continue
-            persone = list(_in_corso(PercorsoGWU.objects.filter(data_nomina=nomina)))
+            persone = list(_da_valutare(PercorsoGWU.objects.filter(data_nomina=nomina)))
             apertura = regole.data_apertura_destinazioni(nomina)
             _invia(
                 f'GWU: aperta la valutazione dei percorsi con nomina il {_fmt(nomina)}',
@@ -79,7 +84,7 @@ def avvisa_finestre(oggi):
             inviati += 1
     # Valutazione della fase RA (solo EST): per data di apertura.
     from .valutazioni import apertura_ra
-    candidati = _in_corso(PercorsoGWU.objects.filter(provenienza='EST', data_nomina__gt=oggi))
+    candidati = _da_valutare(PercorsoGWU.objects.filter(provenienza='EST', data_nomina__gt=oggi))
     per_data = {}
     for p in candidati:
         if finestra[0] <= apertura_ra(p) <= finestra[1]:
@@ -129,7 +134,7 @@ def finestre_valutazione(oggi):
     from .valutazioni import apertura_ra, chiusura_ra
     limite = oggi + datetime.timedelta(days=GIORNI_ANTEPRIMA)
     finestre = []
-    qs = _in_corso(PercorsoGWU.objects.select_related('store_partenza').filter(data_nomina__gt=oggi - datetime.timedelta(days=60)))
+    qs = _da_valutare(PercorsoGWU.objects.select_related('store_partenza').filter(data_nomina__gt=oggi - datetime.timedelta(days=60)))
     per_nomina, per_ra = {}, {}
     for p in qs:
         if p.provenienza == 'INT' or p.esito_ra == 'positivo':

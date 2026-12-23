@@ -72,7 +72,9 @@ def stato_valutazione(p, oggi, blocco):
     tm_aperta = oggi >= p.data_richiesta_feedback and (p.provenienza == 'INT' or p.esito_ra == 'positivo')
     # Dalla data del trasferimento definitivo (1° del mese dopo la nomina) VALUTA sparisce per sempre.
     entro_trasferimento = oggi < p.scadenza_trasferimento
-    liberi = not storico and not bloccata and p.utente_id is not None and entro_trasferimento
+    # Profilo disattivato (23/12/2026): resta nella Full list ma non è da valutare.
+    attivo = p.utente_id is not None and p.utente.is_active
+    liberi = not storico and not bloccata and attivo and entro_trasferimento
     return {
         'valuta_ra': liberi and ra_aperta and p.esito_tm_training == '',
         'valuta_tm': liberi and tm_aperta,

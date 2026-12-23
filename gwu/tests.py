@@ -295,6 +295,18 @@ class BlocchiDestinazioniTest(TestCase):
         self.assertEqual(self.admin.get('/api/posta/modelli-statici/gwu/').status_code, 200)
         self.assertEqual(self.area.get('/api/posta/modelli-statici/gwu/').status_code, 403)
 
+    def test_disattivato_resta_ma_non_si_valuta(self):
+        from .avvisi import finestre_valutazione
+        from .valutazioni import stato_valutazione
+        oggi = D(2027, 1, 20)
+        self.assertTrue(stato_valutazione(self.attesa, oggi, None)['valuta_tm'])
+        User.objects.filter(pk=self.attesa.utente_id).update(is_active=False)
+        self.attesa.refresh_from_db()
+        self.assertFalse(stato_valutazione(self.attesa, oggi, None)['valuta_tm'])
+        self.assertEqual([p['cognome'] for p in finestre_valutazione(oggi)[0]['persone']], ['Pos'])
+        # nella Full list resta
+        self.assertIn('Attesa', [r['cognome'] for r in self.admin.get('/api/gwu/full-list/').json()])
+
     def test_avviso_fase_ra(self):
         from .avvisi import avvisa_finestre
         from .valutazioni import apertura_ra
