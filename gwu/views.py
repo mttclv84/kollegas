@@ -388,6 +388,9 @@ class ComunicazioneView(APIView):
         # È la conferma definitiva: se la scadenza del trasferimento è già passata, si applica subito.
         for p in gruppo['persone']:
             applica_automatismi(p, autore=request.user)
+        # Avviso in campanella ad Admin, Area Manager e HO Recruiting (22/12/2026).
+        from .avvisi import avvisa_comunicazione
+        avvisa_comunicazione(gruppo['data_nomina'], request.user)
         return Response({'comunicazione': True})
 
 

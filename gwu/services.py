@@ -138,6 +138,12 @@ def esegui_automatismi_giornalieri(oggi=None):
         with transaction.atomic():
             azioni += len(applica_automatismi(percorso, oggi))
     logger.info('Automatismi GWU giornalieri: %s azioni', azioni)
+    # Avvisi in campanella sull'apertura delle valutazioni (22/12/2026): mai bloccanti.
+    try:
+        from .avvisi import avvisa_finestre
+        logger.info('Avvisi GWU: %s', avvisa_finestre(oggi))
+    except Exception:
+        logger.exception('Avvisi GWU giornalieri non riusciti')
     return azioni
 
 

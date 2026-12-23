@@ -265,3 +265,16 @@ class RichiestaResetPin(models.Model):
 
     class Meta:
         ordering = ['-creata_il']
+
+
+class AvvisoAutomaticoGWU(models.Model):
+    """Avvisi automatici già mandati (22/12/2026), per non ripeterli: apertura della valutazione
+    finale (data = nomina) o della fase RA (data = apertura). Vedi gwu/avvisi.py."""
+    TIPI = [('finale', 'Valutazione finale e destinazioni'), ('ra', 'Valutazione fase RA')]
+    tipo = models.CharField(max_length=10, choices=TIPI)
+    data_riferimento = models.DateField()
+    inviato_il = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'Avviso automatico GWU'
+        constraints = [models.UniqueConstraint(fields=['tipo', 'data_riferimento'], name='avviso_gwu_una_volta')]

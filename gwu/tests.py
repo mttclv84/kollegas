@@ -260,6 +260,36 @@ class BlocchiDestinazioniTest(TestCase):
         self.assertEqual(self.dest.gruppi(self.area_u, D(2027, 4, 1)), [])
         self.assertEqual(len(self.dest.gruppi(self.admin_u, D(2027, 4, 1))), 1)  # l'Admin vede ancora chi manca
 
+    def test_avvisi_apertura_valutazione(self):
+        from avvisi.models import Avviso
+        from avvisi.views import avvisi_di
+        from .avvisi import avvisa_finestre
+        recruiting = Role.objects.create(nome='Recruiting')
+        ho_rec = User.objects.create_user(email='rec@x.it', password='x', cognome='Rec', nome='R', livello_accesso='ho', ruolo=recruiting)
+        ho_altro = User.objects.create_user(email='ho@x.it', password='x', cognome='Ho', nome='H', livello_accesso='ho')
+        self.assertEqual(avvisa_finestre(D(2027, 1, 18)), 0)  # apertura il 19/01 (nomina 28/02 − 40 giorni)
+        self.assertEqual(avvisa_finestre(D(2027, 1, 19)), 1)
+        self.assertEqual(avvisa_finestre(D(2027, 1, 20)), 0)  # una volta sola
+        for u in (self.admin_u, self.area_u, ho_rec):
+            titoli = [a.titolo for a in avvisi_di(u)]
+            self.assertIn('GWU: aperta la valutazione dei percorsi con nomina il 28/02/2027', titoli)
+        self.assertEqual(avvisi_di(ho_altro), [])
+        testo = Avviso.objects.filter(livelli=['area']).first().testo
+        self.assertIn('Persone: 2', testo)  # il dimesso non conta
+        # finestra aperta da più di 7 giorni (es. all'attivazione): nessun avviso
+        from .models import AvvisoAutomaticoGWU
+        AvvisoAutomaticoGWU.objects.all().delete()
+        self.assertEqual(avvisa_finestre(D(2027, 1, 27)), 0)
+
+    def test_avviso_fase_ra(self):
+        from .avvisi import avvisa_finestre
+        from .valutazioni import apertura_ra
+        u = User.objects.create_user(email='est@x.it', password='x', cognome='Est', nome='E', store=self.s)
+        p = PercorsoGWU.objects.create(utente=u, cognome='Est', nome='E', provenienza='EST', edizione='03.27',
+                                       data_start=D(2027, 3, 1), data_nomina=D(2027, 9, 1))
+        self.assertEqual(avvisa_finestre(apertura_ra(p)), 1)
+        self.assertEqual(avvisa_finestre(apertura_ra(p)), 0)
+
     def test_comunicazione_solo_admin_acceso_spento(self):
         from unittest import mock
         with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 20)):
@@ -269,6 +299,8 @@ class BlocchiDestinazioniTest(TestCase):
             self.admin.post('/api/gwu/destinazioni/blocca/', {'chiave': chiave}, format='json')  # anche se bloccata
             self.assertTrue(self.admin.post(url, {'chiave': chiave}, format='json').data['comunicazione'])
             self.assertTrue(self.dest.gruppi(self.area_u)[0]['comunicazione'])  # la vede l'Area Manager
+            from avvisi.views import avvisi_di
+            self.assertIn('GWU: destinazioni comunicate ai negozi (nomina 28/02/2027)', [a.titolo for a in avvisi_di(self.area_u)])
             self.assertFalse(self.admin.post(url, {'chiave': chiave}, format='json').data['comunicazione'])
             self.assertFalse(self.dest.gruppi(self.area_u)[0]['comunicazione'])
 

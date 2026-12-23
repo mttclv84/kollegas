@@ -5,6 +5,7 @@ from . import views
 urlpatterns = [
     path('matrix/accesso/', views.AccessoView.as_view()),
     path('matrix/dati/', views.DatiView.as_view()),
+    path('matrix/recap/excel/', views.RecapExcelView.as_view()),
     path('matrix/ideale/<int:pk>/', views.IdealeView.as_view()),
     path('matrix/simulazioni/', views.SimulazioniView.as_view()),
     path('matrix/simulazioni/<int:pk>/', views.SimulazioneView.as_view()),

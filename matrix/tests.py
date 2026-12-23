@@ -43,6 +43,22 @@ class MatrixTest(TestCase):
         self.assertEqual(self.c(self.area).get('/api/matrix/dati/').json()['proposte'], [])
         self.assertEqual(len(self.c(self.admin).get('/api/matrix/dati/').json()['proposte']), 1)
 
+    def test_recap_vacancies(self):
+        from .recap import righe_recap
+        gwu = Role.objects.create(nome='GWU RA-TM')
+        User.objects.create_user(email='g@x.it', password='x', cognome='Neri', nome='G', store=self.a, ruolo=gwu)
+        righe, totale = righe_recap()
+        arese = righe[0]
+        # Team Ideal 11 (3 DM + 5 TM + 1 SM, AM, VM di base); operativo 1 (la lunga assenza non conta); 1 GWU in training
+        self.assertEqual((arese['negozio'], arese['ideale'], arese['operativo'], arese['vacancies'], arese['tm_training']),
+                         ('270 Arese', 11, 1, -10, 1))
+        self.assertAlmostEqual(arese['percentuale'], -10 / 11)
+        self.assertEqual((totale['ideale'], totale['operativo'], totale['vacancies']), (11, 1, -10))
+        r = self.c(self.area).get('/api/matrix/recap/excel/')
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.content.startswith(b'PK'))
+        self.assertEqual(self.c(self.ho).get('/api/matrix/recap/excel/').status_code, 403)
+
     def test_ricerca_accessi(self):
         r = self.c(self.admin).get('/api/matrix/accessi/', {'q': 'ross'})
         self.assertEqual(r.status_code, 200)

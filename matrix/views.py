@@ -77,6 +77,22 @@ class DatiView(APIView):
         })
 
 
+class RecapExcelView(APIView):
+    """GET /matrix/recap/excel/ — la tabella RECAP (vacancies per negozio) in Excel."""
+    permission_classes = [AccessoMatrix]
+
+    def get(self, request):
+        from django.http import HttpResponse
+        from users.audit import log_download
+        from .recap import excel_recap
+        oggi = datetime.date.today()
+        risposta = HttpResponse(excel_recap(oggi),
+                                content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        risposta['Content-Disposition'] = f'attachment; filename="RECAP_vacancies_{oggi:%Y%m%d}.xlsx"'
+        log_download(request.user, 'Matrix RECAP (Excel)', f'dati al {oggi:%d/%m/%Y}')
+        return risposta
+
+
 class IdealeView(APIView):
     """PATCH /matrix/ideale/<negozio>/ {SM, AM, DM, TM, VM} — il Team Ideal (Admin)."""
     permission_classes = [SoloAdminMatrix]
