@@ -13,4 +13,5 @@ urlpatterns = [
     path('posta/invii/<int:pk>/', views.InvioDettaglioView.as_view()),
     path('posta/modelli/', views.ModelliView.as_view()),
     path('posta/modelli/<int:pk>/', views.ModelloView.as_view()),
+    path('posta/modelli-statici/gwu/', views.ModelliStaticiGWUView.as_view()),
 ]

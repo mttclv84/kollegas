@@ -204,3 +204,13 @@ class ModelloView(APIView):
     def delete(self, request, pk):
         get_object_or_404(ModelloEmail, pk=pk).delete()
         return Response(status=204)
+
+
+class ModelliStaticiGWUView(APIView):
+    """GET /posta/modelli-statici/gwu/ — le finestre di valutazione GWU aperte (o in arrivo), con le
+    persone: il pannello ne ricava le grafiche da incollare nelle email (23/12/2026)."""
+    permission_classes = [SoloAdmin]
+
+    def get(self, request):
+        from gwu.avvisi import finestre_valutazione
+        return Response({'oggi': timezone.localdate(), 'finestre': finestre_valutazione(timezone.localdate())})

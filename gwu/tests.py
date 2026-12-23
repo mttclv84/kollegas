@@ -281,6 +281,20 @@ class BlocchiDestinazioniTest(TestCase):
         AvvisoAutomaticoGWU.objects.all().delete()
         self.assertEqual(avvisa_finestre(D(2027, 1, 27)), 0)
 
+    def test_modelli_statici_finestre(self):
+        from .avvisi import finestre_valutazione
+        self.assertEqual(finestre_valutazione(D(2027, 1, 11)), [])
+        f = finestre_valutazione(D(2027, 1, 12))[0]  # si apre fra 7 giorni: già pronta, non ancora aperta
+        self.assertFalse(f['aperta'])
+        f = finestre_valutazione(D(2027, 1, 20))[0]
+        self.assertEqual((f['tipo'], f['apertura'], f['entro'], f['aperta'], f['edizioni']),
+                         ('finale', D(2027, 1, 19), D(2027, 2, 2), True, ['12.26 INT']))
+        self.assertEqual([p['cognome'] for p in f['persone']], ['Attesa', 'Pos'])  # il dimesso no
+        self.assertIn('origine', f['persone'][0])
+        self.assertEqual(finestre_valutazione(D(2027, 4, 1)), [])  # dopo il trasferimento
+        self.assertEqual(self.admin.get('/api/posta/modelli-statici/gwu/').status_code, 200)
+        self.assertEqual(self.area.get('/api/posta/modelli-statici/gwu/').status_code, 403)
+
     def test_avviso_fase_ra(self):
         from .avvisi import avvisa_finestre
         from .valutazioni import apertura_ra

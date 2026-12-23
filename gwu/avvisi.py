@@ -21,6 +21,8 @@ GIORNI_RECUPERO = 7
 RUOLO_HO_RECRUITING = 'Recruiting'
 ESITI_USCITI = ('negativo', 'dimesso', 'interruzione', 'pdp')
 LINK = {'admin': '/gwu', 'area': '/gwu/destinazioni', 'ho': '/gwu/full-list'}
+# All'apertura di una finestra l'Admin va ai Modelli statici: le grafiche da mandare via email (23/12/2026).
+LINK_ADMIN_FINESTRA = '/comunicazioni?scheda=modelli-statici'
 
 
 def _fmt(d):
@@ -31,9 +33,9 @@ def ho_recruiting():
     return User.objects.filter(is_active=True, livello_accesso='ho', ruolo__nome=RUOLO_HO_RECRUITING)
 
 
-def _invia(titolo, testo, autore=None, scade_il=None):
+def _invia(titolo, testo, autore=None, scade_il=None, link_admin=LINK['admin']):
     """Stesso avviso ad Admin e Area Manager (per livello) e a ogni HO con ruolo Recruiting."""
-    avvisi = [crea_avviso(titolo, testo, link=LINK['admin'], livelli=['admin'], autore=autore, scade_il=scade_il),
+    avvisi = [crea_avviso(titolo, testo, link=link_admin, livelli=['admin'], autore=autore, scade_il=scade_il),
               crea_avviso(titolo, testo, link=LINK['area'], livelli=['area'], autore=autore, scade_il=scade_il)]
     for persona in ho_recruiting():
         avvisi.append(crea_avviso(titolo, testo, link=LINK['ho'], utente=persona, autore=autore, scade_il=scade_il))
@@ -73,7 +75,7 @@ def avvisa_finestre(oggi):
                 f'Dal {_fmt(apertura)} i P&C BP danno la valutazione finale e gli Area Manager indicano lo store di '
                 f'destinazione. Persone: {len(persone)} (edizioni {_edizioni(persone)}). Trasferimento entro il '
                 f'{_fmt(regole.scadenza_trasferimento(nomina))}. La comunicazione ai negozi non è ancora stata inviata.',
-                scade_il=regole.scadenza_trasferimento(nomina))
+                scade_il=regole.scadenza_trasferimento(nomina), link_admin=LINK_ADMIN_FINESTRA)
             inviati += 1
     # Valutazione della fase RA (solo EST): per data di apertura.
     from .valutazioni import apertura_ra
@@ -91,7 +93,7 @@ def avvisa_finestre(oggi):
                 f'GWU: aperta la valutazione della fase RA ({len(persone)} persone)',
                 f'Dal {_fmt(apertura)} i P&C BP valutano la fase RA dei percorsi EST (edizioni {_edizioni(persone)}), '
                 f'che finisce il {_fmt(fine_ra)}.',
-                scade_il=fine_ra + datetime.timedelta(days=30))
+                scade_il=fine_ra + datetime.timedelta(days=30), link_admin=LINK_ADMIN_FINESTRA)
             inviati += 1
     return inviati
 
@@ -107,3 +109,48 @@ def avvisa_comunicazione(data_nomina, admin):
         f'{len(con_destinazione)} persone su {len(persone)} con lo store di destinazione (edizioni {_edizioni(persone)}). '
         f'Il trasferimento diventa effettivo il {_fmt(trasferimento)}.',
         autore=admin, scade_il=trasferimento)
+
+
+# --- Modelli statici (23/12/2026) ---------------------------------------------------
+# Per ogni finestra di valutazione aperta il pannello Comunicazioni genera due grafiche da incollare in
+# un'email: le istruzioni (con i passaggi) e l'elenco delle persone con origine e domicilio.
+GIORNI_SCADENZA_VALUTAZIONE = 14   # termine indicativo, come la cornice "DA VALUTARE ENTRO" della Full list
+GIORNI_ANTEPRIMA = 7               # le finestre che si aprono nei prossimi giorni, per prepararsi
+
+
+def _persona(p):
+    return {'id': p.id, 'cognome': p.cognome, 'nome': p.nome, 'edizione': p.edizione, 'provenienza': p.provenienza,
+            'negozio_partenza': p.store_partenza.nome if p.store_partenza_id else '',
+            'origine': p.citta_origine, 'domicilio': p.citta_residenza}
+
+
+def finestre_valutazione(oggi):
+    """Finestre aperte oggi (o che si aprono entro GIORNI_ANTEPRIMA giorni), dalla più recente."""
+    from .valutazioni import apertura_ra, chiusura_ra
+    limite = oggi + datetime.timedelta(days=GIORNI_ANTEPRIMA)
+    finestre = []
+    qs = _in_corso(PercorsoGWU.objects.select_related('store_partenza').filter(data_nomina__gt=oggi - datetime.timedelta(days=60)))
+    per_nomina, per_ra = {}, {}
+    for p in qs:
+        if p.provenienza == 'INT' or p.esito_ra == 'positivo':
+            apertura = regole.data_apertura_destinazioni(p.data_nomina)
+            if apertura <= limite and oggi < regole.scadenza_trasferimento(p.data_nomina):
+                per_nomina.setdefault(p.data_nomina, []).append(p)
+        if p.provenienza == 'EST' and not p.esito_tm_training and apertura_ra(p) <= limite and oggi < chiusura_ra(p):
+            per_ra.setdefault(apertura_ra(p), []).append(p)
+    for nomina, persone in per_nomina.items():
+        finestre.append(('finale', regole.data_apertura_destinazioni(nomina), nomina, persone))
+    for apertura, persone in per_ra.items():
+        finestre.append(('ra', apertura, persone[0].data_nomina, persone))
+    risultato = []
+    for tipo, apertura, nomina, persone in finestre:
+        persone.sort(key=lambda p: (p.cognome, p.nome))
+        risultato.append({
+            'chiave': f'{tipo}-{apertura.isoformat()}', 'tipo': tipo,
+            'fase': 'valutazione finale (TM in training)' if tipo == 'finale' else 'valutazione della fase RA',
+            'apertura': apertura, 'entro': apertura + datetime.timedelta(days=GIORNI_SCADENZA_VALUTAZIONE),
+            'aperta': apertura <= oggi, 'data_nomina': nomina,
+            'edizioni': sorted({f'{p.edizione} {p.provenienza}'.strip() for p in persone}),
+            'persone': [_persona(p) for p in persone],
+        })
+    return sorted(risultato, key=lambda f: f['apertura'], reverse=True)
