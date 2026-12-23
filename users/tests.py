@@ -234,6 +234,35 @@ class PasswordTemporaneaTest(TestCase):
         self.assertTrue(self._login(password=nuova).data['user']['deve_cambiare_password'])
         self.assertFalse(AuditLog.objects.filter(dettaglio__contains=nuova).exists())
 
+    def test_reset_password_dal_bp_del_negozio(self):
+        from avvisi.models import Avviso
+        from avvisi.views import avvisi_di
+        from .models import RichiestaResetPassword
+        altro = Store.objects.create(nome='Milano', comune='Milano', provincia='MI', email_store='mi2@x.it')
+        account = User.objects.create_user(email='sm270@x.it', password='Store-Pwd-81', cognome='S', nome='S',
+                                           livello_accesso='store', store=self.negozio)
+        senza_bp = User.objects.create_user(email='sm999@x.it', password='Store-Pwd-81', cognome='S', nome='M',
+                                            livello_accesso='store', store=altro)
+        bp = User.objects.create_user(email='bp@x.it', password='Bp-Pwd-4471', cognome='B', nome='P', livello_accesso='pcbp')
+        bp.negozi_gestiti.set([self.negozio])
+        url = '/api/auth/richiedi-reset/'
+        r = APIClient().post(url, {'email': account.email}, format='json')
+        self.assertTrue(r.data.get('bp'))
+        self.assertIn('Store P&C BP', r.data['detail'])
+        APIClient().post(url, {'email': account.email}, format='json')  # ripetuta: un solo avviso
+        self.assertEqual(len([a for a in avvisi_di(bp) if a.titolo.startswith('Reset password')]), 1)
+        # negozio senza BP: come prima, solo Admin
+        self.assertNotIn('bp', APIClient().post(url, {'email': senza_bp.email}, format='json').data)
+        c_bp = self._client(self._login(bp.email, 'Bp-Pwd-4471').data['access'])
+        visibili = c_bp.get('/api/richieste-reset-password/').json()
+        self.assertEqual([x['email'] for x in visibili], [account.email])
+        altra = RichiestaResetPassword.objects.get(user=senza_bp)
+        self.assertEqual(c_bp.post(f'/api/richieste-reset-password/{altra.id}/', {'azione': 'reset'}, format='json').status_code, 404)
+        r = c_bp.post(f'/api/richieste-reset-password/{visibili[0]["id"]}/', {'azione': 'reset'}, format='json')
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(self._login(account.email, r.data['password_temporanea']).data['user']['deve_cambiare_password'])
+        self.assertFalse(Avviso.objects.filter(titolo__startswith='Reset password', attivo=True).exists())
+
     def test_blocco_dopo_troppi_tentativi(self):
         for _ in range(10):
             self.assertEqual(self._login(password='errata').status_code, 401)

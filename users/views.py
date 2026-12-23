@@ -134,18 +134,56 @@ class CambiaPasswordView(APIView):
         return Response({'access': str(token.access_token), 'refresh': str(token), 'user': dati_utente_login(user)})
 
 
+# Reset password dal P&C BP (23/12/2026): le richieste dei profili Store e P&C di un negozio che ha un
+# P&C BP assegnato arrivano anche a lui (campanella), che fa il reset al posto dell'Admin. Gli altri: solo Admin.
+LIVELLI_RESET_DAL_BP = ('store', 'pc')
+MSG_RESET_BP = ('Richiesta inviata. Informa il tuo Store P&C BP di visualizzare le notifiche dal proprio '
+                'account Kollegas.')
+
+
+def bp_del_negozio(user):
+    if user.livello_accesso not in LIVELLI_RESET_DAL_BP or not user.store_id:
+        return User.objects.none()
+    return User.objects.filter(livello_accesso='pcbp', is_active=True, negozi_gestiti=user.store_id).distinct()
+
+
+def richieste_reset_visibili(user):
+    qs = RichiestaResetPassword.objects.filter(stato='pending').select_related('user', 'user__store')
+    if user.livello_accesso == 'admin':
+        return qs
+    if user.livello_accesso == 'pcbp' and not getattr(user, 'visualizzato_da', None):
+        return qs.filter(user__livello_accesso__in=LIVELLI_RESET_DAL_BP,
+                         user__store__in=user.negozi_gestiti.all()).distinct()
+    return qs.none()
+
+
+def _link_avviso_reset(richiesta):
+    return f'/richieste-password?r={richiesta.id}'
+
+
 class RichiediResetPasswordView(APIView):
-    """POST /auth/richiedi-reset/ {email} — pubblica. Risposta sempre uguale, così non
-    rivela quali email esistono. La richiesta arriva all'Admin."""
+    """POST /auth/richiedi-reset/ {email} — pubblica. La richiesta arriva all'Admin e, per i profili di un
+    negozio con un P&C BP, anche al BP (avviso in campanella): solo in quel caso la risposta lo dice ({bp: true})."""
     permission_classes = [AllowAny]
     authentication_classes = []
 
     def post(self, request):
+        from avvisi.views import crea_avviso
         email = str(request.data.get('email') or '').strip()
         user = User.objects.filter(email__iexact=email, is_active=True, sola_lettura=False).exclude(
-            livello_accesso__in=LIVELLI_SENZA_ACCESSO).first() if email else None
+            livello_accesso__in=LIVELLI_SENZA_ACCESSO).select_related('store').first() if email else None
         if user:
-            RichiestaResetPassword.objects.get_or_create(user=user, stato='pending')
+            richiesta, nuova = RichiestaResetPassword.objects.get_or_create(user=user, stato='pending')
+            bps = list(bp_del_negozio(user))
+            if bps:
+                if nuova:
+                    negozio = user.store.nome if user.store_id else ''
+                    for bp in bps:
+                        crea_avviso(f'Reset password richiesto: {negozio or user.email}',
+                                    f'Il profilo {user.email} ({negozio}) chiede una nuova password. Apri "Richieste reset '
+                                    'password", premi Reset e comunica la password temporanea al negozio.',
+                                    link=_link_avviso_reset(richiesta), utente=bp, importante=True)
+                return Response({'detail': MSG_RESET_BP, 'bp': True})
         return Response({'detail': 'Richiesta registrata. Se l\'account è abilitato, l\'Admin ti invierà una password temporanea.'})
 
 
@@ -155,27 +193,39 @@ def _esegui_reset_password(target, actor):
         target.imposta_password_temporanea(password)
         target.save()
         revoca_sessioni(target)
-        RichiestaResetPassword.objects.filter(user=target, stato='pending').update(
+        gestite = list(RichiestaResetPassword.objects.filter(user=target, stato='pending'))
+        RichiestaResetPassword.objects.filter(pk__in=[r.pk for r in gestite]).update(
             stato='completata', processed_by=actor, processed_at=timezone.now())
+        _chiudi_avvisi_reset(gestite)
     log_audit(actor, 'modifica', 'utente', target, 'Reset password con password temporanea individuale')
     return password
 
 
+def _chiudi_avvisi_reset(richieste):
+    """Richiesta gestita (da chiunque): l'avviso ai BP non serve più."""
+    from avvisi.models import Avviso
+    Avviso.objects.filter(link__in=[_link_avviso_reset(r) for r in richieste]).update(attivo=False)
+
+
+class IsAdminOrBP(IsAdmin):
+    def has_permission(self, request, view):
+        return request.user.is_authenticated and request.user.livello_accesso in ('admin', 'pcbp')
+
+
 class RichiesteResetPasswordView(APIView):
-    """GET — richieste in attesa (solo Admin)."""
-    permission_classes = [IsAdmin]
+    """GET — richieste in attesa: tutte per l'Admin, quelle dei negozi gestiti per il P&C BP."""
+    permission_classes = [IsAdminOrBP]
 
     def get(self, request):
-        qs = RichiestaResetPassword.objects.filter(stato='pending').select_related('user', 'user__store')
-        return Response(RichiestaResetPasswordSerializer(qs, many=True).data)
+        return Response(RichiestaResetPasswordSerializer(richieste_reset_visibili(request.user), many=True).data)
 
 
 class RichiestaResetPasswordDetailView(APIView):
     """POST {azione: 'reset'|'rifiuta'}. Con 'reset' la password viene mostrata solo in questa risposta."""
-    permission_classes = [IsAdmin]
+    permission_classes = [IsAdminOrBP]
 
     def post(self, request, pk):
-        richiesta = get_object_or_404(RichiestaResetPassword.objects.select_related('user'), pk=pk, stato='pending')
+        richiesta = get_object_or_404(richieste_reset_visibili(request.user), pk=pk)
         azione = request.data.get('azione')
         if azione == 'reset':
             return Response({'password_temporanea': _esegui_reset_password(richiesta.user, request.user)})
@@ -184,6 +234,7 @@ class RichiestaResetPasswordDetailView(APIView):
             richiesta.processed_by = request.user
             richiesta.processed_at = timezone.now()
             richiesta.save()
+            _chiudi_avvisi_reset([richiesta])
             return Response({'ok': True})
         return Response({'detail': 'Azione non valida.'}, status=400)
 
