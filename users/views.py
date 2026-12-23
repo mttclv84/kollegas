@@ -180,8 +180,10 @@ class RichiediResetPasswordView(APIView):
                     negozio = user.store.nome if user.store_id else ''
                     for bp in bps:
                         crea_avviso(f'Reset password richiesto: {negozio or user.email}',
-                                    f'Il profilo {user.email} ({negozio}) chiede una nuova password. Apri "Richieste reset '
-                                    'password", premi Reset e comunica la password temporanea al negozio.',
+                                    f'Il profilo {user.email} ({negozio}) chiede una nuova password. Prima di generarla, '
+                                    'verifica con il negozio indicato (ad esempio con una telefonata) che la richiesta sia '
+                                    'partita davvero da loro. Poi apri "Richieste reset password", premi Genera password e '
+                                    'comunica la password temporanea al negozio.',
                                     link=_link_avviso_reset(richiesta), utente=bp, importante=True)
                 return Response({'detail': MSG_RESET_BP, 'bp': True})
         return Response({'detail': 'Richiesta registrata. Se l\'account è abilitato, l\'Admin ti invierà una password temporanea.'})

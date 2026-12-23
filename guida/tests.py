@@ -27,10 +27,11 @@ class GuidaTest(TestCase):
         self.assertEqual(titoli[0], 'Primo accesso e password')
         self.assertEqual(len(titoli), 10)  # + Area Riservata e PIN (11/12/2026)
         store = self._client('store').get('/api/guida/').json()
-        self.assertEqual((len(store), store[2]['titolo']), (15, 'Iscrivere le persone a una formazione'))
+        self.assertEqual((len(store), store[2]['titolo']), (16, 'Iscrivere le persone a una formazione'))
         bp = next(x for x in store if x['titolo'] == 'P&C BP: lavorare su più negozi')
         self.assertIn('**P&C BP**', bp['contenuto'])
-        self.assertEqual(store[-3]['titolo'], 'Retail Assistant')
+        self.assertEqual(store[-4]['titolo'], 'Retail Assistant')
+        self.assertEqual(store[-1]['titolo'], 'P&C BP: reset password dei negozi')  # 23/12/2026
         titoli_store = [x['titolo'] for x in store]
         self.assertEqual(titoli_store[titoli_store.index('Panel Formazione EHS') + 1], 'EHS: registrare una formazione già svolta')
         self.assertTrue(all(x['immagine_percorso'] for x in store[:9]))
@@ -39,10 +40,10 @@ class GuidaTest(TestCase):
         self.assertEqual(sum(1 for x in forn if x['immagine_percorso']), 10)  # 10 dal 17/12/2026: immagine dei Simboli
         ehs = self._client('admin_ehs')
         self.assertEqual(len(ehs.get('/api/guida/').json()), 11)  # di default la guida fornitore
-        self.assertEqual(len(ehs.get('/api/guida/', {'profilo': 'store'}).json()), 15)
+        self.assertEqual(len(ehs.get('/api/guida/', {'profilo': 'store'}).json()), 16)
         # Il People&Culture legge la guida dello Store.
-        self.assertEqual(len(self._client('pc').get('/api/guida/').json()), 15)
-        self.assertEqual(len(self._client('pcbp').get('/api/guida/').json()), 15)
+        self.assertEqual(len(self._client('pc').get('/api/guida/').json()), 16)
+        self.assertEqual(len(self._client('pcbp').get('/api/guida/').json()), 16)
         self.assertEqual(len(ehs.get('/api/guida/', {'profilo': 'ho'}).json()), 11)  # altri profili no
         primo = ehs.get('/api/guida/').json()[0]['id']
         self.assertEqual(ehs.post('/api/guida/', {'profilo': 'store', 'titolo': 'X'}, format='json').status_code, 403)
