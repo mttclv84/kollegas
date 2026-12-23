@@ -490,7 +490,7 @@ class ValutazioniBPTest(TestCase):
         self.bp_u._negozio_attivo = self.s2
         self.assertEqual([r['cognome'] for r in self.bp.get('/api/gwu/full-list/').json()], ['Altro'])
         self.assertEqual(self.bp.get('/api/gwu/full-list/excel/').status_code, 403)  # Excel solo Admin
-        # Le valutazioni (in corso e storico insieme) per la Full list; l'SM non ha mai VALUTA.
+        # Le valutazioni (in corso e storico insieme) per la Full list; dal 23/12/2026 anche l'SM valuta.
         self.bp_u._negozio_attivo = self.s1
         from unittest import mock
         with mock.patch('django.utils.timezone.localdate', return_value=D(2027, 1, 10)):
@@ -499,7 +499,15 @@ class ValutazioniBPTest(TestCase):
             self.assertTrue(tutte[0]['valuta_ra'])
             User.objects.filter(pk=self.bp_u.pk).update(livello_accesso='storemgr')
             self.bp_u.livello_accesso = 'storemgr'
-            self.assertFalse(self.bp.get('/api/gwu/valutazioni/', {'tutte': 1}).json()[0]['valuta_ra'])
+            self.assertTrue(self.bp.get('/api/gwu/valutazioni/', {'tutte': 1}).json()[0]['valuta_ra'])
+            r = self.bp.post(f'/api/gwu/valutazioni/{self.est.id}/valuta/', {'fase': 'ra', 'esito': 'positivo'}, format='json')
+            self.assertEqual(r.status_code, 200, r.content)
+        # La sola lettura dell'SM lascia passare solo valutazione e sblocco GWU.
+        from users.middleware import SolaLetturaMiddleware
+        ok = SolaLetturaMiddleware.CONSENTITI_LETTURA
+        self.assertTrue(ok.search('/api/gwu/valutazioni/12/valuta/'))
+        self.assertTrue(ok.search('/api/gwu/valutazioni/12/sblocco/'))
+        self.assertFalse(ok.search('/api/gwu/percorsi/12/'))
 
     def test_valuta_ra_chiude_15_giorni_dopo_inizio_tmt(self):
         from unittest import mock

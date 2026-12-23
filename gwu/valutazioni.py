@@ -131,11 +131,8 @@ class ValutazioniView(APIView):
         storico = request.query_params.get('storico') == '1'
         percorsi = [p for p in percorsi_del_bp(request.user).order_by('-data_start', 'cognome')
                     if tutte or p.in_storico(oggi) == storico]
-        dati = righe(percorsi, oggi)
-        if request.user.livello_accesso == 'storemgr':
-            for riga in dati:
-                riga.update(valuta_ra=False, valuta_tm=False, bloccata=False)
-        return Response(dati)
+        # Dal 23/12/2026 anche l'SM valuta (e chiede gli sblocchi), come il P&C BP.
+        return Response(righe(percorsi, oggi))
 
 
 class ValutaView(APIView):

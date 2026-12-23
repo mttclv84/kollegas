@@ -124,8 +124,9 @@ class SolaLetturaMiddleware:
     EXPORT = re.compile(r'/report/excel/|/stats/export/')
     # SM (13/12/2026): oltre a login e notifiche può usare il proprio PIN, segnare come letti
     # gli avvisi, chiedere assistenza e registrare i download. Nient'altro che modifichi dati.
+    # Dal 23/12/2026 l'SM può anche dare la valutazione GWU e chiederne lo sblocco.
     CONSENTITI_LETTURA = re.compile(r'^/api/auth/|notifiche|^/api/gwu/pin/|^/api/ehs/avvisi/|^/api/assistenza/'
-                                    r'|^/api/users/audit/download/')
+                                    r'|^/api/users/audit/download/|^/api/gwu/valutazioni/\d+/(valuta|sblocco)/$')
 
     def __init__(self, get_response):
         self.get_response = get_response
